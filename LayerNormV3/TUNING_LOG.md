@@ -12,6 +12,7 @@
 | Base | 2026-11 @Bright | `149a031` | 首轮功能通关基线：BF16 7-bit 顺序累加对齐 + 独立可选输出 + 广义 gamma/beta 广播（88/88 PASS） | 待补充 `msprof` 基线 | PASS / 0错 | AC / 待补录 | `BASELINE` |
 | R1 | 2026-11-30 @FUN-ACTION | eba4f98 / tiling SHA256: 2885b4029a736611ac40c30defc5fc1df699e0b0399d6565bb29c0fefd388086 | FP32 小内维路径在每核仅有一批时为输入、输出各用一个缓冲槽 | 原版固定小例 10.26 µs（3 次中位数）；候选真机待测 | WSL 编译通过，5 个设备 ELF 无异常可变符号；精度及 memcheck 待真机 | 未提交 | INCONCLUSIVE |
 | R1 真机复验 | 2026-11-30 @FUN-ACTION | eba4f98 | 每核只有一批时使用单队列槽 | 910B3 六组各三对，配对几何平均 0.9992×，冻结样例中位数 10.80 → 10.90 µs | 仓库样例与独立 FP32 11/11 PASS；两版 memcheck 退出 0 并复现同一寄存器告警 | 未提交 | INCONCLUSIVE |
+| R3 4 KiB | 2026-11-30 @FUN-ACTION | 实验 24d5aa4 / tiling SHA256: 42fc8c3cfe32d839acd05921e28e7cd74b7bd0ee3fc337c43fc63dd63fa036ff | FP32 多行路径每核数据量下限 16 KiB → 4 KiB | 910B3 七组各 10 对，目标三组配对几何平均 1.8374×，全组 1.2996×，最差回退 0.09% | 仓库样例、FP32 18/18 与扩展 28/28 通过。memcheck 与插桩 racecheck 结构化错误均为 0。两版均复现同类寄存器告警 | 未提交 | LOCAL_BEST |
 
 ---
 

@@ -262,7 +262,8 @@ inline void ComputeRowPartition(
     uint32_t& usedCores,
     uint64_t& formerCores,
     uint64_t& formerRows,
-    uint64_t& tailRows)
+    uint64_t& tailRows,
+    uint64_t minBytesPerCore = MIN_BYTES_PER_CORE)
 {
     // 严格保证所有核间边界对 y、mean、rstd 同时 32B 对齐，杜绝跨核缓存行写冲突
     const uint64_t meanRowAlign = (paramElemBytes > 0ULL && (32ULL % paramElemBytes) == 0ULL)
@@ -276,7 +277,7 @@ inline void ComputeRowPartition(
     uint64_t totalBytes = 0ULL;
     uint64_t maxUsefulCores = coreNum;
     if (SafeMulU64(outerSize, innerSize, totalBytes) && SafeMulU64(totalBytes, inElemBytes, totalBytes)) {
-        maxUsefulCores = std::max<uint64_t>(1ULL, totalBytes / MIN_BYTES_PER_CORE);
+        maxUsefulCores = std::max<uint64_t>(1ULL, totalBytes / minBytesPerCore);
     }
     const uint64_t cores = std::max<uint64_t>(
         1ULL, std::min<uint64_t>(coreNum, std::min<uint64_t>(numGroups, maxUsefulCores)));
@@ -589,14 +590,13 @@ static ge::graphStatus LayerNormV3TilingFunc(gert::TilingContext* context)
             if (chosenBufNum > 0U) {
                 ComputeRowPartition(outerSize, innerSize, inElemBytes, statAlignElemBytes, coreNum,
                                     tiling->usedCores, tiling->formerCores,
-                                    tiling->formerRows, tiling->tailRows);
+                                    tiling->formerRows, tiling->tailRows,
+                                    xDtype == ge::DT_FLOAT ? 4096ULL : MIN_BYTES_PER_CORE);
                 const uint64_t maxRowsThisCore = (tiling->formerCores > 0ULL) ? tiling->formerRows : tiling->tailRows;
                 const uint64_t clampedRows = std::max<uint64_t>(
                     1ULL, std::min<uint64_t>(maxRows, std::min<uint64_t>(MAX_ROWS_PER_BATCH, maxRowsThisCore)));
                 tiling->routeMode = ROUTE_MULTI_ROW_BATCH;
-                // One batch per core does not overlap DMA with a subsequent batch.
-                tiling->bufferNum = (xDtype == ge::DT_FLOAT && clampedRows == maxRowsThisCore)
-                                        ? 1U : chosenBufNum;
+                tiling->bufferNum = chosenBufNum;
                 tiling->rowsPerBatch = static_cast<uint32_t>(clampedRows);
                 OP_CHECK_IF(SetWorkspaceSize(context, 0U, sysWsSize) != ge::GRAPH_SUCCESS,
                             OP_LOGE(context, "SetWorkspaceSize failed"), return ge::GRAPH_FAILED);
