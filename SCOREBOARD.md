@@ -11,7 +11,7 @@
 | `PadV3Grad` | 搬运 / 反向 | 待补录 | AC | R4 本地 18 用例 Geomean **24.23x**（待提交验证） | 空闲 | R1~R4: 40 核均衡路由 + `tilingKey` 拆分 + 批连续向量化快路径（`534.56 us -> 25.79 us`） |
 | `StridedSliceGrad` | 搬运 / 反向 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | `.DataTypeForBinQuery` 折叠 240->4 个 `.o`（31.4s），13/13 对抗矩阵 bit-exact PASS |
 | `ConfusionTransposeD` | 搬运 / 视图 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | 全量 0/120 + `mssanitizer` 0 错 + 9/9 泛化 bit-exact PASS |
-| `LayerNormV3` | Vector / 规约 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | BF16 7-bit 顺序累加对齐 + 独立可选输出 + 广义 `gamma/beta` 广播（88/88 PASS） |
+| `LayerNormV3` | Vector / 规约 | 待补录 | AC | 首轮已通关（待专项调优） | FUN-ACTION（`perf/fun-action-layernormv3`） | BF16 7-bit 顺序累加对齐 + 独立可选输出 + 广义 `gamma/beta` 广播（88/88 PASS） |
 | `SyncBatchNormGatherStats` | Vector / 规约 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | 跨核统计量二阶归约逐比特对齐 |
 | `PReluGradUpdate` | Elementwise | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | 广播梯度更新，192 组合 + 9/9 泛化 PASS |
 | `QuantUpdateScatter` | Index / 量化 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | 消除 `SetDeqScale` 可变全局符号，14/14 对抗矩阵 bit-exact PASS |
