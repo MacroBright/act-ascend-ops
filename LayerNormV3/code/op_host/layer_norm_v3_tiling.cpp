@@ -594,7 +594,9 @@ static ge::graphStatus LayerNormV3TilingFunc(gert::TilingContext* context)
                 const uint64_t clampedRows = std::max<uint64_t>(
                     1ULL, std::min<uint64_t>(maxRows, std::min<uint64_t>(MAX_ROWS_PER_BATCH, maxRowsThisCore)));
                 tiling->routeMode = ROUTE_MULTI_ROW_BATCH;
-                tiling->bufferNum = chosenBufNum;
+                // One batch per core does not overlap DMA with a subsequent batch.
+                tiling->bufferNum = (xDtype == ge::DT_FLOAT && clampedRows == maxRowsThisCore)
+                                        ? 1U : chosenBufNum;
                 tiling->rowsPerBatch = static_cast<uint32_t>(clampedRows);
                 OP_CHECK_IF(SetWorkspaceSize(context, 0U, sysWsSize) != ge::GRAPH_SUCCESS,
                             OP_LOGE(context, "SetWorkspaceSize failed"), return ge::GRAPH_FAILED);
