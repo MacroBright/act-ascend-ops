@@ -11,6 +11,7 @@
 | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: |
 | Base | 2026-11 @Bright | `149a031` | 首轮功能通关基线：BF16 7-bit 顺序累加对齐 + 独立可选输出 + 广义 gamma/beta 广播（88/88 PASS） | 待补充 `msprof` 基线 | PASS / 0错 | AC / 待补录 | `BASELINE` |
 | R1 | 2026-11-30 @FUN-ACTION | eba4f98 / tiling SHA256: 2885b4029a736611ac40c30defc5fc1df699e0b0399d6565bb29c0fefd388086 | FP32 小内维路径在每核仅有一批时为输入、输出各用一个缓冲槽 | 原版固定小例 10.26 µs（3 次中位数）；候选真机待测 | WSL 编译通过，5 个设备 ELF 无异常可变符号；精度及 memcheck 待真机 | 未提交 | INCONCLUSIVE |
+| R1 真机复验 | 2026-11-30 @FUN-ACTION | eba4f98 | 每核只有一批时使用单队列槽 | 910B3 六组各三对，配对几何平均 0.9992×，冻结样例中位数 10.80 → 10.90 µs | 仓库样例与独立 FP32 11/11 PASS；两版 memcheck 退出 0 并复现同一寄存器告警 | 未提交 | INCONCLUSIVE |
 
 ---
 
@@ -29,3 +30,5 @@
   - [ ] 补录当前 AC 版本的官网评测基准分到 [SCOREBOARD.md](../SCOREBOARD.md)。
 
 - **R1 @FUN-ACTION**：SSH 握手断开，Web IDE Bash 无输出，实例重启时 CANNLab 报资源不足。恢复后先运行冻结样例与 11 组独立 FP32 用例，复核原版及候选的 memcheck，再对固定样例和小、中、大及长行输入轮换采集。
+
+- **R1 真机复验 @FUN-ACTION**：恢复官方 SSH 后完成 36 次采集。小内维的三个用例均为 Scalar 主导。当前单缓冲配置未达到性能晋升阈值。下一条待验证假设是小内维 FP32 逐行的 Vector–Scalar 同步开销。
