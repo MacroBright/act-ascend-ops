@@ -1,6 +1,6 @@
 /*!
  * \file pad_v3_grad.cpp
- * \brief PadV3Grad kernel entry point (15-key specialization + AIV-only)
+ * \brief PadV3Grad kernel entry point (18-key specialization + AIV-only)
  */
 
 #include "pad_v3_grad.h"
@@ -12,8 +12,8 @@ __global__ __aicore__ void pad_v3_grad(GM_ADDR x, GM_ADDR paddings, GM_ADDR y, G
     (void)workspace;
     REGISTER_TILING_DEFAULT(PadV3GradTilingData);
     GET_TILING_DATA_WITH_STRUCT(PadV3GradTilingData, tilingData, tiling);
-    constexpr uint32_t kDtype = schMode / 5U;
-    constexpr uint32_t kRoute = schMode % 5U;
+    constexpr uint32_t kDtype = schMode / 10U;
+    constexpr uint32_t kRoute = schMode % 10U;
     AscendC::TPipe pipe;
     if constexpr (kDtype == 0U) {
         NsPadV3Grad::PadV3GradKernel<half, kRoute> op;
