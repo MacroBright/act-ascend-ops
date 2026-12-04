@@ -271,7 +271,6 @@ private:
 
         LocalTensor<float> wMulGrad = wMulGradBuf_.Get<float>();
         LocalTensor<float> fMulGrad = fMulGradBuf_.Get<float>();
-        LocalTensor<float> zeroFp32 = zeroBuf_.Get<float>();
         LocalTensor<uint8_t> gtMask = maskBuf_.Get<uint8_t>();
 
         if constexpr (std::is_same_v<T, float>) {
@@ -281,11 +280,12 @@ private:
                 PipeBarrier<PIPE_V>();
             }
             Muls(wMulGrad, gradsLocal, wScalar, calcCount);
-            Mul(fMulGrad, featuresLocal, gradsLocal, calcCount);
+            // R4: update = min(f,0) * g —— 免去 zeroBuf 与一次 Select（数学等价）
+            Mins(fMulGrad, featuresLocal, 0.0f, calcCount);
+            Mul(updateLocal, fMulGrad, gradsLocal, calcCount);
             Compares(gtMask, featuresLocal, 0.0f, CMPMODE::GT, calcCount);
             PipeBarrier<PIPE_V>();
             Select(dxLocal, gtMask, gradsLocal, wMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
-            Select(updateLocal, gtMask, zeroFp32, fMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
         } else {
             LocalTensor<float> gradsFp32 = gradsFp32Buf_.Get<float>();
             LocalTensor<float> featuresFp32 = featuresFp32Buf_.Get<float>();
@@ -297,17 +297,17 @@ private:
             }
             PipeBarrier<PIPE_V>();
             Muls(wMulGrad, gradsFp32, wScalar, calcCount);
-            Mul(fMulGrad, featuresFp32, gradsFp32, calcCount);
+            // R4: update = min(f,0) * g —— 免去 zeroBuf 与一次 Select
+            Mins(fMulGrad, featuresFp32, 0.0f, calcCount);
             Compares(gtMask, featuresFp32, 0.0f, CMPMODE::GT, calcCount);
             PipeBarrier<PIPE_V>();
             // featuresFp32 is now dead -> reuse as dxFp32 (zero aliasing)
             Select(featuresFp32, gtMask, gradsFp32, wMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
             PipeBarrier<PIPE_V>();
             Cast(dxLocal, featuresFp32, RoundMode::CAST_RINT, validAligned32);
-            // gradsFp32 is now dead -> reuse as updateFp32 (zero aliasing)
-            Select(gradsFp32, gtMask, zeroFp32, fMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
+            Mul(featuresFp32, fMulGrad, gradsFp32, calcCount);
             PipeBarrier<PIPE_V>();
-            Cast(updateLocal, gradsFp32, RoundMode::CAST_RINT, validAligned32);
+            Cast(updateLocal, featuresFp32, RoundMode::CAST_RINT, validAligned32);
         }
 
         inQueueGrads_.FreeTensor(gradsLocal);
@@ -330,7 +330,6 @@ private:
         LocalTensor<float> wVecFp32 = wVecBuf_.Get<float>();
         LocalTensor<float> wMulGrad = wMulGradBuf_.Get<float>();
         LocalTensor<float> fMulGrad = fMulGradBuf_.Get<float>();
-        LocalTensor<float> zeroFp32 = zeroBuf_.Get<float>();
         LocalTensor<uint8_t> gtMask = maskBuf_.Get<uint8_t>();
 
         if constexpr (std::is_same_v<T, float>) {
@@ -341,11 +340,11 @@ private:
                 PipeBarrier<PIPE_V>();
             }
             Mul(wMulGrad, gradsLocal, wVecFp32, calcCount);
-            Mul(fMulGrad, featuresLocal, gradsLocal, calcCount);
+            Mins(fMulGrad, featuresLocal, 0.0f, calcCount);
+            Mul(updateLocal, fMulGrad, gradsLocal, calcCount);
             Compares(gtMask, featuresLocal, 0.0f, CMPMODE::GT, calcCount);
             PipeBarrier<PIPE_V>();
             Select(dxLocal, gtMask, gradsLocal, wMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
-            Select(updateLocal, gtMask, zeroFp32, fMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
         } else {
             LocalTensor<float> gradsFp32 = gradsFp32Buf_.Get<float>();
             LocalTensor<float> featuresFp32 = featuresFp32Buf_.Get<float>();
@@ -358,15 +357,15 @@ private:
             }
             PipeBarrier<PIPE_V>();
             Mul(wMulGrad, gradsFp32, wVecFp32, calcCount);
-            Mul(fMulGrad, featuresFp32, gradsFp32, calcCount);
+            Mins(fMulGrad, featuresFp32, 0.0f, calcCount);
             Compares(gtMask, featuresFp32, 0.0f, CMPMODE::GT, calcCount);
             PipeBarrier<PIPE_V>();
             Select(featuresFp32, gtMask, gradsFp32, wMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
             PipeBarrier<PIPE_V>();
             Cast(dxLocal, featuresFp32, RoundMode::CAST_RINT, valid32);
-            Select(gradsFp32, gtMask, zeroFp32, fMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
+            Mul(featuresFp32, fMulGrad, gradsFp32, calcCount);
             PipeBarrier<PIPE_V>();
-            Cast(updateLocal, gradsFp32, RoundMode::CAST_RINT, valid32);
+            Cast(updateLocal, featuresFp32, RoundMode::CAST_RINT, valid32);
         }
 
         inQueueGrads_.FreeTensor(gradsLocal);
@@ -423,7 +422,6 @@ private:
 
     TBuf<TPosition::VECCALC> wMulGradBuf_;
     TBuf<TPosition::VECCALC> fMulGradBuf_;
-    TBuf<TPosition::VECCALC> zeroBuf_;
     TBuf<TPosition::VECCALC> maskBuf_;
     TBuf<TPosition::VECCALC> gradsFp32Buf_;
     TBuf<TPosition::VECCALC> featuresFp32Buf_;
@@ -473,7 +471,6 @@ __aicore__ inline void PReluGradUpdate<T>::Init(
 
     pipe_.InitBuffer(wMulGradBuf_, fp32Bytes);
     pipe_.InitBuffer(fMulGradBuf_, fp32Bytes);
-    pipe_.InitBuffer(zeroBuf_, fp32Bytes);
     pipe_.InitBuffer(maskBuf_, maskBytes);
 
     if constexpr (!std::is_same_v<T, float>) {
@@ -502,10 +499,6 @@ __aicore__ inline void PReluGradUpdate<T>::Init(
         }
     }
 
-    // Pre-fill constant zero buffer once outside the compute loop
-    LocalTensor<float> zeroFp32 = zeroBuf_.Get<float>();
-    Duplicate(zeroFp32, 0.0f, ubTile);
-    PipeBarrier<PIPE_V>();
 }
 
 template <typename T>
@@ -919,24 +912,23 @@ __aicore__ inline void PReluGradUpdate<T>::ProcessNDRowChunk(
     LocalTensor<T> updateLocal = outQueueUpdate_.AllocTensor<T>();
     LocalTensor<float> wMulGrad = wMulGradBuf_.Get<float>();
     LocalTensor<float> fMulGrad = fMulGradBuf_.Get<float>();
-    LocalTensor<float> zeroFp32 = zeroBuf_.Get<float>();
     LocalTensor<uint8_t> gtMask = maskBuf_.Get<uint8_t>();
 
     Mul(wMulGrad, gradsFp32, wVecFp32, calcCount);
-    Mul(fMulGrad, featuresFp32, gradsFp32, calcCount);
+    Mins(fMulGrad, featuresFp32, 0.0f, calcCount);
     Compares(gtMask, featuresFp32, 0.0f, CMPMODE::GT, calcCount);
     PipeBarrier<PIPE_V>();
 
     if constexpr (std::is_same_v<T, float>) {
         Select(dxLocal, gtMask, gradsFp32, wMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
-        Select(updateLocal, gtMask, zeroFp32, fMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
+        Mul(updateLocal, fMulGrad, gradsFp32, calcCount);
     } else {
         Select(featuresFp32, gtMask, gradsFp32, wMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
         PipeBarrier<PIPE_V>();
         Cast(dxLocal, featuresFp32, RoundMode::CAST_RINT, validAligned32);
-        Select(gradsFp32, gtMask, zeroFp32, fMulGrad, SELMODE::VSEL_TENSOR_TENSOR_MODE, calcCount);
+        Mul(featuresFp32, fMulGrad, gradsFp32, calcCount);
         PipeBarrier<PIPE_V>();
-        Cast(updateLocal, gradsFp32, RoundMode::CAST_RINT, validAligned32);
+        Cast(updateLocal, featuresFp32, RoundMode::CAST_RINT, validAligned32);
     }
 
     outQueueDx_.EnQue(dxLocal);

@@ -87,3 +87,24 @@
 | `1` | `case_1` | `None` | `None%` | `Nonex` | `invalid` | `INVALID-CAPTURE` | `Nonex` |
 
 ---
+
+---
+
+## 四、 Prologue 归因消融（2026-12-04，R3 之后）
+
+用三个临时变体（不入提交）把 1 元素用例的 5.29us 拆开，msprof `--application` 100 次采样的中位数：
+
+| 变体 | 内容 | case1 中位 us | case2 中位 us | 结论 |
+| :--- | :--- | ---: | ---: | :--- |
+| C | 入口直接 return（纯 launch） | **3.32** | 3.34 | **launch 地板 ≈3.3us，占小 shape 60%** |
+| A | `GET_TILING_DATA` 后 return | 3.38 | — | tiling 取数仅 **+0.06us**（368B 结构不是问题） |
+| B | `Init()` 后 return | 4.14 | 4.18 | **Init（8 次 InitBuffer + 零填充）≈0.78us** |
+| 完整 | 现有 kernel | 5.29 | 6.30 | **Process ≈1.15us（case1）/ 2.1us（case2）** |
+
+**结论**：prologue 的可优化空间只有 `Init 0.78 + Process 1.2~2.3 ≈ 2~3us`，而 launch 地板 3.3us 动不了。
+即便把 Init+Process 全砍掉也只到 3.3us（-38%），对应官网分上界约 55~60；**70 分靠核内微调不可达**。
+真正要上 70 需要换实现范式（例如小 shape 专用单趟 kernel：2 TBuf + 3 次矢量操作 + 无循环/无零填充），
+预计 Init+Process 可压到 0.6us 量级 → 总时延 ~4.0us。
+
+**R4 尝试（update=min(f,0)*g，去掉 zeroBuf + 一次 Select）**：12/12 精度 bit-exact PASS，case2 `6.30→6.07us`（-3.4%），
+但完整 suite 因设备被队友占用连续 `INVALID-CAPTURE`，未取得可判定 geomean，按纪律**已回退**（代码回 R3）。
