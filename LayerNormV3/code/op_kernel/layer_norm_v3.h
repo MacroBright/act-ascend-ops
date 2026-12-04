@@ -24,7 +24,7 @@ constexpr uint32_t REDUCE_OUT_BYTES = 64U;
 constexpr uint32_t MEAN_BUF_BYTES = 1024U;
 constexpr uint64_t PARAM_SUBSET_SCRATCH_ELEMS = 1024ULL; // reduceTmpBuf_(4096B) / 4B
 
-template <typename T, typename U>
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix = false, bool EnableAlignedBroadcastDma = false>
 class LayerNormV3 {
 public:
     __aicore__ inline LayerNormV3() {}
@@ -215,16 +215,41 @@ private:
         conv.f = f;
         const uint32_t u = conv.u;
         const uint32_t absU = u & 0x7FFFFFFFU;
-        if (absU > 0x7F800000U) {
-            conv.u = (u & 0xFFFF0000U) | 0x00400000U;
-            return conv.f;
-        }
-        if (absU == 0x7F800000U) {
-            return f;
-        }
         const uint32_t rb = 0x7FFFU + ((u >> 16) & 1U);
-        conv.u = (u + rb) & 0xFFFF0000U;
+        const uint32_t rounded = (u + rb) & 0xFFFF0000U;
+        const uint32_t quietNan = (u & 0xFFFF0000U) | 0x00400000U;
+        const uint32_t nanMask = 0U - ((0x7F800000U - absU) >> 31);
+        conv.u = rounded ^ ((rounded ^ quietNan) & nanMask);
         return conv.f;
+    }
+
+    __aicore__ inline float AccumulateBf16Chunk(
+        const LocalTensor<float>& src, uint32_t count, float sum) const
+    {
+        uint32_t j = 0U;
+        const uint32_t groupEnd = count & ~7U;
+        for (; j < groupEnd; j += 8U) {
+            const float v0 = src.GetValue(j);
+            const float v1 = src.GetValue(j + 1U);
+            const float v2 = src.GetValue(j + 2U);
+            const float v3 = src.GetValue(j + 3U);
+            const float v4 = src.GetValue(j + 4U);
+            const float v5 = src.GetValue(j + 5U);
+            const float v6 = src.GetValue(j + 6U);
+            const float v7 = src.GetValue(j + 7U);
+            sum = RneBf16(sum + v0);
+            sum = RneBf16(sum + v1);
+            sum = RneBf16(sum + v2);
+            sum = RneBf16(sum + v3);
+            sum = RneBf16(sum + v4);
+            sum = RneBf16(sum + v5);
+            sum = RneBf16(sum + v6);
+            sum = RneBf16(sum + v7);
+        }
+        for (; j < count; ++j) {
+            sum = RneBf16(sum + src.GetValue(j));
+        }
+        return sum;
     }
 
     __aicore__ inline void ComputeBf16SeqMeanVar(
@@ -387,6 +412,18 @@ private:
         countAcc += nCur;
     }
 
+    __aicore__ inline uint64_t GeneralParamOffset(
+        const uint64_t* strides, uint64_t linear, int32_t axis) const
+    {
+        uint64_t offset = 0ULL;
+        for (int32_t d = axis; d >= 0; --d) {
+            const uint64_t dim = tiling_->bcastDims[d];
+            offset += (linear % dim) * strides[d];
+            linear /= dim;
+        }
+        return offset;
+    }
+
     __aicore__ inline void LoadParamGeneralBcast(
         const LocalTensor<float>& dstFp32,
         __gm__ U* paramPtr,
@@ -397,21 +434,78 @@ private:
     {
         const uint32_t rank = tiling_->bcastRank;
         const uint64_t baseLinear = rowIdx * tiling_->innerSize + colOff;
-        LocalTensor<U> paramIn = paramInQue_.AllocTensor<U>();
-        for (uint64_t j = 0ULL; j < curLen; ++j) {
-            uint64_t rem = baseLinear + j;
-            uint64_t pIdx = 0ULL;
-            for (int32_t d = static_cast<int32_t>(rank) - 1; d >= 0; --d) {
-                const uint64_t dim = tiling_->bcastDims[d];
-                const uint64_t coord = rem % dim;
-                rem /= dim;
-                pIdx += coord * strides[d];
+        const int32_t lastAxis = static_cast<int32_t>(rank) - 1;
+        uint64_t repeatWidth = 1ULL;
+        int32_t repeatAxis = lastAxis;
+        while (repeatAxis >= 0 && strides[repeatAxis] == 0ULL) {
+            const uint64_t extent = tiling_->bcastDims[repeatAxis];
+            if (repeatWidth > 0xFFFFFFFFULL || extent > 0xFFFFFFFFULL) {
+                break;
             }
+            repeatWidth *= extent;
+            --repeatAxis;
+        }
+        if (lastAxis >= 0 && strides[lastAxis] == 1ULL) {
+            uint64_t contiguous = tiling_->bcastDims[lastAxis];
+            for (int32_t d = lastAxis - 1; d >= 0; --d) {
+                const uint64_t extent = tiling_->bcastDims[d];
+                if (extent == 1ULL) {
+                    continue;
+                }
+                if (strides[d] != contiguous || contiguous > 0xFFFFFFFFULL || extent > 0xFFFFFFFFULL) {
+                    break;
+                }
+                contiguous *= extent;
+            }
+            if (curLen <= contiguous - baseLinear % contiguous) {
+                const uint64_t pIdx = GeneralParamOffset(strides, baseLinear, lastAxis);
+                LoadParamVectorToFp32(dstFp32, paramPtr + pIdx, curLen);
+                return;
+            }
+        }
+
+        LocalTensor<U> paramIn = paramInQue_.AllocTensor<U>();
+        for (uint64_t j = 0ULL; j < curLen;) {
+            uint64_t rem = baseLinear + j;
+            uint64_t run = 1ULL;
+            int32_t d = lastAxis;
+            if (repeatAxis != lastAxis) {
+                // Split at the end of the trailing broadcast dimensions.
+                const uint64_t untilBoundary = repeatWidth - rem % repeatWidth;
+                const uint64_t remaining = curLen - j;
+                run = (remaining < untilBoundary) ? remaining : untilBoundary;
+                rem /= repeatWidth;
+                d = repeatAxis;
+            }
+
+            const uint64_t pIdx = GeneralParamOffset(strides, rem, d);
             GlobalTensor<U> gmElem;
             gmElem.SetGlobalBuffer(paramPtr + pIdx, 1U);
-            paramIn.SetValue(static_cast<uint32_t>(j), gmElem.GetValue(0));
+            const U value = gmElem.GetValue(0);
+            const uint64_t end = j + run;
+            uint64_t write = j;
+            constexpr uint64_t elemsPerBlock = 32ULL / sizeof(U);
+            constexpr uint64_t blockMask = elemsPerBlock - 1ULL;
+            const uint64_t vectorBegin = (j + blockMask) & ~blockMask;
+            const uint64_t vectorEnd = end & ~blockMask;
+            if (vectorBegin < vectorEnd) {
+                // Scalar edges and vector fills write to disjoint 32-byte blocks.
+                for (; write < vectorBegin; ++write) {
+                    paramIn.SetValue(static_cast<uint32_t>(write), value);
+                }
+                Duplicate<U>(paramIn[static_cast<uint32_t>(vectorBegin)], value,
+                             static_cast<int32_t>(vectorEnd - vectorBegin));
+                write = vectorEnd;
+            }
+            for (; write < end; ++write) {
+                paramIn.SetValue(static_cast<uint32_t>(write), value);
+            }
+            j = end;
         }
         SyncS2V();
+        if (repeatWidth >= 32ULL / sizeof(U)) {
+            PipeBarrier<PIPE_V>();
+        }
         if constexpr (std::is_same_v<U, float>) {
             Adds(dstFp32, paramIn, 0.0f, static_cast<int32_t>(curLen));
         } else {
@@ -524,8 +618,8 @@ private:
     bool hasBeta_ = false;
 };
 
-template <typename T, typename U>
-__aicore__ inline void LayerNormV3<T, U>::Init(
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::Init(
     GM_ADDR x, GM_ADDR gamma, GM_ADDR beta,
     GM_ADDR y, GM_ADDR mean, GM_ADDR rstd,
     GM_ADDR userWorkspace,
@@ -610,8 +704,8 @@ __aicore__ inline void LayerNormV3<T, U>::Init(
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void LayerNormV3<T, U>::GetCoreRowRange(uint64_t& startRow, uint64_t& rowCount) const
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::GetCoreRowRange(uint64_t& startRow, uint64_t& rowCount) const
 {
     const uint64_t cid = static_cast<uint64_t>(blockIdx_);
     if (cid < tiling_->formerCores) {
@@ -628,8 +722,8 @@ __aicore__ inline void LayerNormV3<T, U>::GetCoreRowRange(uint64_t& startRow, ui
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void LayerNormV3<T, U>::LoadFullRowParams(
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::LoadFullRowParams(
     const LocalTensor<float>& gammaFp32,
     const LocalTensor<float>& betaFp32,
     uint64_t supersetRowIdx)
@@ -707,8 +801,8 @@ __aicore__ inline void LayerNormV3<T, U>::LoadFullRowParams(
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void LayerNormV3<T, U>::LoadChunkParamToFp32(
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::LoadChunkParamToFp32(
     const LocalTensor<float>& dstFp32,
     __gm__ U* paramPtr,
     bool hasParam,
@@ -752,8 +846,88 @@ __aicore__ inline void LayerNormV3<T, U>::LoadChunkParamToFp32(
         return;
     }
 
+    // Copy a complete aligned period once, then expand it inside UB.
+    if (r2 >= 8ULL && r2 <= PARAM_SUBSET_SCRATCH_ELEMS && (r2 & (r2 - 1ULL)) == 0ULL &&
+        curLen > r2 && ((colOff | curLen) & (r2 - 1ULL)) == 0ULL) {
+        LoadParamVectorToFp32(dstFp32, paramPtr, r2);
+        // Match the +0 normalization used by the existing aligned segment copy.
+        Adds(dstFp32, dstFp32, 0.0f, static_cast<int32_t>(r2));
+        PipeBarrier<PIPE_V>();
+        uint64_t filled = r2;
+        while (filled < curLen) {
+            const uint64_t remaining = curLen - filled;
+            const uint64_t copyLen = (remaining < filled) ? remaining : filled;
+            Adds(dstFp32[static_cast<uint32_t>(filled)], dstFp32,
+                 0.0f, static_cast<int32_t>(copyLen));
+            PipeBarrier<PIPE_V>();
+            filled += copyLen;
+        }
+        return;
+    }
+
+    if constexpr (EnableAlignedBroadcastDma) {
+        constexpr uint64_t elemsPerBlock = 32ULL / sizeof(float);
+        if (r2 >= elemsPerBlock && r2 <= 63ULL && (r2 & (r2 - 1ULL)) != 0ULL &&
+            ((r2 | colOff | curLen) & (elemsPerBlock - 1ULL)) == 0ULL && curLen >= 2ULL * r2) {
+            const uint64_t phase = colOff % r2;
+            const uint64_t firstSpan = r2 - phase;
+            LoadParamVectorToFp32(dstFp32, paramPtr + phase, firstSpan);
+            if (phase != 0ULL) {
+                LoadParamVectorToFp32(dstFp32[static_cast<uint32_t>(firstSpan)], paramPtr, phase);
+            }
+            uint64_t filled = r2;
+            while (filled < curLen) {
+                const uint64_t remaining = curLen - filled;
+                const uint64_t copyLen = (remaining < filled) ? remaining : filled;
+                Adds(dstFp32[static_cast<uint32_t>(filled)], dstFp32, 0.0f, static_cast<int32_t>(copyLen));
+                PipeBarrier<PIPE_V>();
+                filled += copyLen;
+            }
+            return;
+        }
+    }
+
     uint64_t written = 0ULL;
     LocalTensor<float> scratchFp32 = reduceTmpBuf_.Get<float>();
+    if constexpr (EnableAlignedBroadcastPrefix && std::is_same_v<U, float>) {
+        // The prefix must contain whole periods and start the next copy on a 32-byte boundary.
+        constexpr uint64_t elemsPerBlock = 32ULL / sizeof(float);
+        constexpr bool extendToEven = std::is_same_v<T, float>;
+        const uint64_t periodsPerPrefix = !extendToEven || (r2 & 1ULL) != 0ULL ? 8ULL :
+                                          (r2 & 2ULL) != 0ULL ? 4ULL : (r2 & 4ULL) != 0ULL ? 2ULL : 1ULL;
+        const uint64_t seedLen = r2 * periodsPerPrefix;
+        if (r2 >= 3ULL && r2 <= 63ULL &&
+            (extendToEven ? (r2 & (r2 - 1ULL)) != 0ULL : (r2 & 1ULL) != 0ULL) && curLen >= seedLen * 2ULL) {
+            LoadParamVectorToFp32(scratchFp32, paramPtr, r2);
+            SyncV2S();
+            const uint64_t alignedLen = curLen & ~(elemsPerBlock - 1ULL);
+            uint32_t pos = static_cast<uint32_t>(colOff % r2);
+            for (uint32_t i = 0U; i < seedLen; ++i) {
+                dstFp32.SetValue(i, scratchFp32.GetValue(pos));
+                if (++pos == r2) {
+                    pos = 0U;
+                }
+            }
+            pos = static_cast<uint32_t>((colOff + alignedLen) % r2);
+            for (uint32_t i = static_cast<uint32_t>(alignedLen); i < curLen; ++i) {
+                dstFp32.SetValue(i, scratchFp32.GetValue(pos));
+                if (++pos == r2) {
+                    pos = 0U;
+                }
+            }
+            SyncS2V();
+            uint64_t filled = seedLen;
+            while (filled < alignedLen) {
+                const uint64_t remaining = alignedLen - filled;
+                const uint64_t copyLen = (remaining < filled) ? remaining : filled;
+                Adds(dstFp32[static_cast<uint32_t>(filled)], dstFp32,
+                     0.0f, static_cast<int32_t>(copyLen));
+                PipeBarrier<PIPE_V>();
+                filled += copyLen;
+            }
+            return;
+        }
+    }
 
     while (written < curLen) {
         const uint64_t pOff = (colOff + written) % r2;
@@ -795,8 +969,8 @@ __aicore__ inline void LayerNormV3<T, U>::LoadChunkParamToFp32(
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void LayerNormV3<T, U>::FlushMeanRstdBatch(uint64_t startRow, uint32_t count)
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::FlushMeanRstdBatch(uint64_t startRow, uint32_t count)
 {
     if (count == 0U || (!hasMean_ && !hasRstd_)) {
         return;
@@ -862,8 +1036,8 @@ __aicore__ inline void LayerNormV3<T, U>::FlushMeanRstdBatch(uint64_t startRow, 
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void LayerNormV3<T, U>::ProcessSingleRowFull()
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::ProcessSingleRowFull()
 {
     uint64_t startRow = 0ULL;
     uint64_t rowCount = 0ULL;
@@ -1018,8 +1192,8 @@ __aicore__ inline void LayerNormV3<T, U>::ProcessSingleRowFull()
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void LayerNormV3<T, U>::ProcessMultiRowBatch()
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::ProcessMultiRowBatch()
 {
     uint64_t startRow = 0ULL;
     uint64_t rowCount = 0ULL;
@@ -1173,8 +1347,8 @@ __aicore__ inline void LayerNormV3<T, U>::ProcessMultiRowBatch()
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void LayerNormV3<T, U>::ProcessLargeInnerChunk()
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::ProcessLargeInnerChunk()
 {
     uint64_t startRow = 0ULL;
     uint64_t rowCount = 0ULL;
@@ -1218,9 +1392,7 @@ __aicore__ inline void LayerNormV3<T, U>::ProcessLargeInnerChunk()
                 PipeBarrier<PIPE_V>();
                 xInQue_.FreeTensor(xIn);
                 SyncV2S();
-                for (uint32_t j = 0U; j < curLen32; ++j) {
-                    sumBf = RneBf16(sumBf + xFp32.GetValue(j));
-                }
+                sumBf = AccumulateBf16Chunk(xFp32, curLen32, sumBf);
                 SyncS2V();
             }
             meanVal = RneBf16(sumBf / hFullF);
@@ -1250,9 +1422,7 @@ __aicore__ inline void LayerNormV3<T, U>::ProcessLargeInnerChunk()
                 Cast(sqOrGammaFp32, tmpBf16, RoundMode::CAST_NONE, curLen32);
                 PipeBarrier<PIPE_V>();
                 SyncV2S();
-                for (uint32_t j = 0U; j < curLen32; ++j) {
-                    varSumBf = RneBf16(varSumBf + sqOrGammaFp32.GetValue(j));
-                }
+                varSumBf = AccumulateBf16Chunk(sqOrGammaFp32, curLen32, varSumBf);
                 SyncS2V();
             }
             const float rawVar = RneBf16(varSumBf / hFullF);
@@ -1403,8 +1573,8 @@ __aicore__ inline void LayerNormV3<T, U>::ProcessLargeInnerChunk()
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void LayerNormV3<T, U>::ProcessCrossCoreReduce()
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::ProcessCrossCoreReduce()
 {
     const uint64_t groupCores = static_cast<uint64_t>(tiling_->groupCores);
     const uint64_t rowIdx = static_cast<uint64_t>(blockIdx_) / groupCores;
@@ -1667,8 +1837,8 @@ __aicore__ inline void LayerNormV3<T, U>::ProcessCrossCoreReduce()
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void LayerNormV3<T, U>::Process()
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::Process()
 {
     if (tiling_ == nullptr || tiling_->outerSize == 0ULL) {
         return;

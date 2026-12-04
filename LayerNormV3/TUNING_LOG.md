@@ -16,6 +16,8 @@
 
 | R4 标量广播修复 | 2026-12-04 @FUN-ACTION | `ba17aea` / Kernel SHA256 `65c874c1c25da3f25108621396e99c75e94f16c68c7052677cd7b71f848d822e` | 恢复原版 16 KiB 分核下限，长行标量广播改为按块读取和向量填充 | 910B3 配对中位数 3319.74 → 14.76、22339.92 → 49.66、22856.44 → 49.36 µs | 冻结样例和 85 组回归通过，14 项 memcheck 和 4 项 racecheck 无错误，5 个 ELF 无异常可变符号 | [Pass 31.88](https://cannjudge.cn/public/ictcompetition/layernormv3/submission/6b128fea85ad43bbe0e9b22d) | KEEP |
 
+| R5 广播搬运 | 2026-12-04 @FUN-ACTION | `eddff85` / Kernel SHA256 `8e2758edf624d615d1e05b07105a743159aaf45555a0ae51b2a5db388fa13145` | 通用参数广播按段搬运，对齐的 FP32 广播周期采用独立 DMA 入口 | 9 组各三次配对几何平均加速 4.85×，通用广播 6391.07 → 115.16 µs | 冻结样例、150 组回归、28 项 memcheck、10 项竞态检查通过 | [Pass 32.57](https://cannjudge.cn/public/ictcompetition/layernormv3/submission/6b12a4bb85ad43bbe0314f9f) | KEEP |
+
 ---
 
 ## 二、 已证伪路线与踩坑黑名单（Dead-Ends & Gotchas）
@@ -37,3 +39,5 @@
 - **R1 真机复验 @FUN-ACTION**：恢复官方 SSH 后完成 36 次采集。小内维的三个用例均为 Scalar 主导。当前单缓冲配置未达到性能晋升阈值。下一条待验证假设是小内维 FP32 逐行的 Vector–Scalar 同步开销。
 
 - **R4 真机证据**：三组标量广播各三次配对，工具为 CANN 9.1 `msprof` 应用级采集。精度覆盖五种 dtype 组合，两版在对应场景复现相同的寄存器恢复告警。队伍榜单从 905.61 分、第 257 名变为 905.63 分、第 255 名。
+
+- **R5 真机证据**：冻结样例 7 组独占配对为 10.32 → 10.46 µs，多行对照 8 组配对为 45.249 → 44.709 µs。一批同卡争用样本单独隔离。官网单题 31.88 → 32.57，队伍总分 905.63 → 906.96。

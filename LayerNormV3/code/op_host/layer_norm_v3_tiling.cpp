@@ -677,6 +677,29 @@ static ge::graphStatus LayerNormV3TilingFunc(gert::TilingContext* context)
         }
     }
 
+    // Specialize the chunk kernel when at least two aligned prefixes fit.
+    const uint64_t period = tiling->paramsR2;
+    const bool extendToEven = xDtype == ge::DT_FLOAT;
+    const uint64_t periodsPerPrefix = !extendToEven || (period & 1ULL) != 0ULL ? 8ULL :
+                                      (period & 2ULL) != 0ULL ? 4ULL : (period & 4ULL) != 0ULL ? 2ULL : 1ULL;
+    const bool usesChunkRoute = tiling->routeMode == ROUTE_LARGE_INNER_CHUNK ||
+                                tiling->routeMode == ROUTE_CROSS_CORE_REDUCE;
+    if (usesChunkRoute && tiling->paramsMode == PARAMS_SUBSET && paramDtype == ge::DT_FLOAT &&
+        period >= 3ULL && period <= 63ULL &&
+        (extendToEven ? (period & (period - 1ULL)) != 0ULL : (period & 1ULL) != 0ULL) &&
+        std::min<uint64_t>(innerSize, tiling->chunkCols) >= period * periodsPerPrefix * 2ULL) {
+        if (xDtype == ge::DT_FLOAT) {
+            // The DMA route requires both the period and each chunk edge to be 32B aligned.
+            const bool alignedDma = tiling->routeMode == ROUTE_LARGE_INNER_CHUNK &&
+                ((period | innerSize | tiling->chunkCols) & 7ULL) == 0ULL;
+            tilingKey = GET_TPL_TILING_KEY(alignedDma
+                ? LAYERNORMV3_TPL_ALIGNED_REPEAT_DMA_F32 : LAYERNORMV3_TPL_REPEAT_F32);
+        } else if (xDtype == ge::DT_FLOAT16) {
+            tilingKey = GET_TPL_TILING_KEY(LAYERNORMV3_TPL_REPEAT_F16);
+        } else {
+            tilingKey = GET_TPL_TILING_KEY(LAYERNORMV3_TPL_REPEAT_BF16);
+        }
+    }
     context->SetBlockDim(tiling->usedCores);
     context->SetTilingKey(tilingKey);
     return ge::GRAPH_SUCCESS;
