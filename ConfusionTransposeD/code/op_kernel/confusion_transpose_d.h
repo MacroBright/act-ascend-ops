@@ -20,8 +20,9 @@ constexpr uint32_t MAX_PAD_BLOCK_COUNT = 4095U;
 constexpr uint64_t MAX_DATACOPY_BLOCKS = 65535ULL;
 constexpr uint64_t MAX_U32_STRIDE = 0xFFFFFFFFULL;
 
-template <typename T>
+template <typename T, bool AlignedTransposeB32 = false>
 class ConfusionTransposeD {
+    static_assert(!AlignedTransposeB32 || sizeof(T) == 4U);
 public:
     __aicore__ inline ConfusionTransposeD() {}
 
@@ -75,6 +76,9 @@ private:
     __aicore__ inline void ProcessTranspose2DTile(
         uint64_t o, uint64_t mStart, uint64_t kStart, uint32_t curM, uint32_t curK);
 
+    __aicore__ inline void ProcessTransposeB32Tile(__gm__ uint8_t* src, __gm__ uint8_t* dst,
+        uint32_t curM, uint32_t curK, uint64_t inGapBytes, uint64_t outGapBytes);
+
 private:
     TPipe pipe_;
     TBuf<TPosition::VECCALC> ubBuf_;
@@ -94,8 +98,8 @@ private:
     uint64_t transTileBufBytes_ = 512ULL;
 };
 
-template <typename T>
-__aicore__ inline void ConfusionTransposeD<T>::Init(
+template <typename T, bool AlignedTransposeB32>
+__aicore__ inline void ConfusionTransposeD<T, AlignedTransposeB32>::Init(
     GM_ADDR x, GM_ADDR y, const ConfusionTransposeDTilingData* tilingData)
 {
     tiling_ = tilingData;
@@ -139,7 +143,7 @@ __aicore__ inline void ConfusionTransposeD<T>::Init(
             if (transTileBufBytes_ < 32ULL) {
                 transTileBufBytes_ = 32ULL;
             }
-            if constexpr (sizeof(T) == 2U) {
+            if constexpr (sizeof(T) == 2U || AlignedTransposeB32) {
                 pipe_.InitBuffer(transInQue_, 1, static_cast<uint32_t>(transTileBufBytes_));
                 pipe_.InitBuffer(transOutQue_, 1, static_cast<uint32_t>(transTileBufBytes_));
             } else {
@@ -153,8 +157,8 @@ __aicore__ inline void ConfusionTransposeD<T>::Init(
     }
 }
 
-template <typename T>
-__aicore__ inline void ConfusionTransposeD<T>::CopyGmToUbBytes(
+template <typename T, bool AlignedTransposeB32>
+__aicore__ inline void ConfusionTransposeD<T, AlignedTransposeB32>::CopyGmToUbBytes(
     __gm__ uint8_t* srcPtr, uint32_t rows, uint64_t rowBytes, uint64_t srcGapBytes,
     const LocalTensor<int8_t>& localBuf) const
 {
@@ -207,8 +211,8 @@ __aicore__ inline void ConfusionTransposeD<T>::CopyGmToUbBytes(
     }
 }
 
-template <typename T>
-__aicore__ inline void ConfusionTransposeD<T>::CopyUbToGmBytes(
+template <typename T, bool AlignedTransposeB32>
+__aicore__ inline void ConfusionTransposeD<T, AlignedTransposeB32>::CopyUbToGmBytes(
     __gm__ uint8_t* dstPtr, uint32_t rows, uint64_t rowBytes, uint64_t dstGapBytes,
     const LocalTensor<int8_t>& localBuf) const
 {
@@ -260,8 +264,8 @@ __aicore__ inline void ConfusionTransposeD<T>::CopyUbToGmBytes(
     }
 }
 
-template <typename T>
-__aicore__ inline void ConfusionTransposeD<T>::ProcessLinearCopy()
+template <typename T, bool AlignedTransposeB32>
+__aicore__ inline void ConfusionTransposeD<T, AlignedTransposeB32>::ProcessLinearCopy()
 {
     const uint64_t totalBytes = tiling_->totalNum * sizeof(T);
     const uint64_t baseBytesPerCore = AlignDown32(totalBytes / static_cast<uint64_t>(usedCores_));
@@ -319,8 +323,8 @@ __aicore__ inline void ConfusionTransposeD<T>::ProcessLinearCopy()
     WaitFlag<HardEvent::MTE3_MTE2>(EVENT_ID1);
 }
 
-template <typename T>
-__aicore__ inline void ConfusionTransposeD<T>::ProcessLastDimContiguous()
+template <typename T, bool AlignedTransposeB32>
+__aicore__ inline void ConfusionTransposeD<T, AlignedTransposeB32>::ProcessLastDimContiguous()
 {
     const uint32_t rank = tiling_->rank;
     const uint64_t innerElems = tiling_->innerElems;
@@ -489,8 +493,8 @@ __aicore__ inline void ConfusionTransposeD<T>::ProcessLastDimContiguous()
     WaitFlag<HardEvent::MTE3_MTE2>(EVENT_ID1);
 }
 
-template <typename T>
-__aicore__ inline void ConfusionTransposeD<T>::ProcessTranspose2DTile(
+template <typename T, bool AlignedTransposeB32>
+__aicore__ inline void ConfusionTransposeD<T, AlignedTransposeB32>::ProcessTranspose2DTile(
     uint64_t o, uint64_t mStart, uint64_t kStart, uint32_t curM, uint32_t curK)
 {
     const uint64_t transM = tiling_->transM;
@@ -507,26 +511,33 @@ __aicore__ inline void ConfusionTransposeD<T>::ProcessTranspose2DTile(
     __gm__ uint8_t* srcPtr = xBytesPtr_ + srcElemOff * sizeof(T);
     __gm__ uint8_t* dstPtr = yBytesPtr_ + dstElemOff * sizeof(T);
 
-    if constexpr (sizeof(T) == 2U) {
-        const uint32_t ubM = AlignUp16U32(curM);
-        const uint32_t ubK = AlignUp16U32(curK);
-        const uint32_t mBlocks16 = ubM >> 4;
-        const uint32_t kBlocks16 = ubK >> 4;
+    if constexpr (AlignedTransposeB32) {
+        ProcessTransposeB32Tile(srcPtr, dstPtr, curM, curK, inGapBytes, outGapBytes);
+        return;
+    }
 
-        LocalTensor<uint16_t> inLocal = transInQue_.AllocTensor<uint16_t>();
+    if constexpr (sizeof(T) == 2U || AlignedTransposeB32) {
+        const uint32_t ubM = AlignUp16U32(curM);
+        constexpr uint32_t columnsPerRepeat = 32U / sizeof(T);
+        constexpr uint32_t blocksPerColumn = 16U / columnsPerRepeat;
+        const uint32_t ubK = AlignedTransposeB32 ? curK : AlignUp16U32(curK);
+        const uint32_t mBlocks16 = ubM >> 4;
+        const uint32_t columnBlocks = ubK / columnsPerRepeat;
+
+        LocalTensor<T> inLocal = transInQue_.AllocTensor<T>();
         LocalTensor<int8_t> inBytes = inLocal.template ReinterpretCast<int8_t>();
         CopyGmToUbBytes(srcPtr, curM, inRowBytes, inGapBytes, inBytes);
         transInQue_.EnQue(inLocal);
 
-        inLocal = transInQue_.DeQue<uint16_t>();
-        LocalTensor<uint16_t> outLocal = transOutQue_.AllocTensor<uint16_t>();
+        inLocal = transInQue_.DeQue<T>();
+        LocalTensor<T> outLocal = transOutQue_.AllocTensor<T>();
 
         TransDataTo5HDParams transParams;
         transParams.dstHighHalf = false;
         transParams.srcHighHalf = false;
-        transParams.repeatTimes = static_cast<uint8_t>(kBlocks16);
-        transParams.srcRepStride = (kBlocks16 == 1U) ? 0U : 1U;
-        transParams.dstRepStride = (kBlocks16 == 1U) ? 0U : static_cast<uint16_t>(ubM);
+        transParams.repeatTimes = static_cast<uint8_t>(columnBlocks);
+        transParams.srcRepStride = (columnBlocks == 1U) ? 0U : 1U;
+        transParams.dstRepStride = (columnBlocks == 1U) ? 0U : static_cast<uint16_t>(ubM);
 
         uint64_t srcLocalList[16];
         uint64_t dstLocalList[16];
@@ -534,15 +545,18 @@ __aicore__ inline void ConfusionTransposeD<T>::ProcessTranspose2DTile(
             const uint32_t mBase = mb << 4;
             for (uint32_t i = 0U; i < 16U; ++i) {
                 srcLocalList[i] = static_cast<uint64_t>(inLocal[(mBase + i) * ubK].GetPhyAddr());
-                dstLocalList[i] = static_cast<uint64_t>(outLocal[i * ubM + mBase].GetPhyAddr());
+                const uint32_t outCol = i / blocksPerColumn;
+                const uint32_t outBlock = i % blocksPerColumn;
+                dstLocalList[i] = static_cast<uint64_t>(
+                    outLocal[outCol * ubM + mBase + outBlock * columnsPerRepeat].GetPhyAddr());
             }
-            TransDataTo5HD<uint16_t>(dstLocalList, srcLocalList, transParams);
+            TransDataTo5HD<T>(dstLocalList, srcLocalList, transParams);
         }
 
         transOutQue_.EnQue(outLocal);
         transInQue_.FreeTensor(inLocal);
 
-        outLocal = transOutQue_.DeQue<uint16_t>();
+        outLocal = transOutQue_.DeQue<T>();
         LocalTensor<int8_t> outBytes = outLocal.template ReinterpretCast<int8_t>();
         CopyUbToGmBytes(dstPtr, curK, outRowBytes, outGapBytes, outBytes);
         transOutQue_.FreeTensor(outLocal);
@@ -578,8 +592,67 @@ __aicore__ inline void ConfusionTransposeD<T>::ProcessTranspose2DTile(
     }
 }
 
-template <typename T>
-__aicore__ inline void ConfusionTransposeD<T>::ProcessTranspose2DVec()
+template <typename T, bool AlignedTransposeB32>
+__aicore__ inline void ConfusionTransposeD<T, AlignedTransposeB32>::ProcessTransposeB32Tile(
+    __gm__ uint8_t* src, __gm__ uint8_t* dst, uint32_t curM, uint32_t curK,
+    uint64_t inGapBytes, uint64_t outGapBytes)
+{
+    const uint64_t inRowBytes = static_cast<uint64_t>(curK) * sizeof(uint32_t);
+    const uint64_t outRowBytes = static_cast<uint64_t>(curM) * sizeof(uint32_t);
+    const uint32_t ubM = static_cast<uint32_t>(AlignUp32(outRowBytes) / sizeof(uint32_t));
+    const uint32_t ubK = static_cast<uint32_t>(AlignUp32(inRowBytes) / sizeof(uint32_t));
+    const uint32_t mWhole = curM & ~15U;
+    const uint32_t kWhole = curK & ~7U;
+
+    auto in = transInQue_.AllocTensor<uint32_t>();
+    CopyGmToUbBytes(src, curM, inRowBytes, inGapBytes, in.template ReinterpretCast<int8_t>());
+    transInQue_.EnQue(in);
+    in = transInQue_.DeQue<uint32_t>();
+    auto out = transOutQue_.AllocTensor<uint32_t>();
+
+    if (mWhole != 0U && kWhole != 0U) {
+        TransDataTo5HDParams params;
+        params.dstHighHalf = false;
+        params.srcHighHalf = false;
+        params.repeatTimes = static_cast<uint8_t>(kWhole / 8U);
+        params.srcRepStride = (kWhole == 8U) ? 0U : 1U;
+        params.dstRepStride = (kWhole == 8U) ? 0U : static_cast<uint16_t>(ubM);
+        for (uint32_t m = 0U; m < mWhole; m += 16U) {
+            uint64_t inBlocks[16];
+            uint64_t outBlocks[16];
+            for (uint32_t block = 0U; block < 16U; ++block) {
+                inBlocks[block] = static_cast<uint64_t>(in[(m + block) * ubK].GetPhyAddr());
+                outBlocks[block] = static_cast<uint64_t>(
+                    out[(block / 2U) * ubM + m + (block % 2U) * 8U].GetPhyAddr());
+            }
+            TransDataTo5HD<uint32_t>(outBlocks, inBlocks, params);
+        }
+    }
+    if (mWhole != curM || kWhole != curK) {
+        SetFlag<HardEvent::MTE2_S>(EVENT_ID0);
+        WaitFlag<HardEvent::MTE2_S>(EVENT_ID0);
+        if (mWhole != 0U && kWhole != 0U) {
+            SetFlag<HardEvent::V_S>(EVENT_ID0);
+            WaitFlag<HardEvent::V_S>(EVENT_ID0);
+        }
+        for (uint32_t m = 0U; m < curM; ++m) {
+            const uint32_t firstTailCol = (m < mWhole) ? kWhole : 0U;
+            for (uint32_t k = firstTailCol; k < curK; ++k) {
+                out.SetValue(k * ubM + m, in.GetValue(m * ubK + k));
+            }
+        }
+        SetFlag<HardEvent::S_MTE3>(EVENT_ID0);
+        WaitFlag<HardEvent::S_MTE3>(EVENT_ID0);
+    }
+    transOutQue_.EnQue(out);
+    transInQue_.FreeTensor(in);
+    out = transOutQue_.DeQue<uint32_t>();
+    CopyUbToGmBytes(dst, curK, outRowBytes, outGapBytes, out.template ReinterpretCast<int8_t>());
+    transOutQue_.FreeTensor(out);
+}
+
+template <typename T, bool AlignedTransposeB32>
+__aicore__ inline void ConfusionTransposeD<T, AlignedTransposeB32>::ProcessTranspose2DVec()
 {
     const uint64_t transOuter = tiling_->transOuter;
     const uint64_t transM = tiling_->transM;
@@ -663,8 +736,8 @@ __aicore__ inline void ConfusionTransposeD<T>::ProcessTranspose2DVec()
     }
 }
 
-template <typename T>
-__aicore__ inline void ConfusionTransposeD<T>::ProcessGenericND()
+template <typename T, bool AlignedTransposeB32>
+__aicore__ inline void ConfusionTransposeD<T, AlignedTransposeB32>::ProcessGenericND()
 {
     const uint32_t rank = tiling_->rank;
     const uint64_t totalNum = tiling_->totalNum;
@@ -760,8 +833,8 @@ __aicore__ inline void ConfusionTransposeD<T>::ProcessGenericND()
     WaitFlag<HardEvent::MTE3_S>(EVENT_ID1);
 }
 
-template <typename T>
-__aicore__ inline void ConfusionTransposeD<T>::Process()
+template <typename T, bool AlignedTransposeB32>
+__aicore__ inline void ConfusionTransposeD<T, AlignedTransposeB32>::Process()
 {
     if (tiling_ == nullptr || tiling_->totalNum == 0ULL) {
         return;
@@ -770,21 +843,25 @@ __aicore__ inline void ConfusionTransposeD<T>::Process()
         return;
     }
 
-    switch (tiling_->routeMode) {
-        case ROUTE_LINEAR_COPY:
-            ProcessLinearCopy();
-            break;
-        case ROUTE_LAST_DIM_CONTIGUOUS:
-            ProcessLastDimContiguous();
-            break;
-        case ROUTE_TRANSPOSE_2D_VEC:
-            ProcessTranspose2DVec();
-            break;
-        case ROUTE_GENERIC_ND:
-            ProcessGenericND();
-            break;
-        default:
-            break;
+    if constexpr (AlignedTransposeB32) {
+        ProcessTranspose2DVec();
+    } else {
+        switch (tiling_->routeMode) {
+            case ROUTE_LINEAR_COPY:
+                ProcessLinearCopy();
+                break;
+            case ROUTE_LAST_DIM_CONTIGUOUS:
+                ProcessLastDimContiguous();
+                break;
+            case ROUTE_TRANSPOSE_2D_VEC:
+                ProcessTranspose2DVec();
+                break;
+            case ROUTE_GENERIC_ND:
+                ProcessGenericND();
+                break;
+            default:
+                break;
+        }
     }
 }
 

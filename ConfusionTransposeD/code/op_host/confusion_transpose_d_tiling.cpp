@@ -560,6 +560,11 @@ static ge::graphStatus ConfusionTransposeDTilingFunc(gert::TilingContext* contex
         tiling->tileM = tileM;
         tiling->tileK = tileK;
         tiling->usedCores = usedCores;
+        // The vector path handles full 16-by-8 blocks and preserves scalar edge handling.
+        if (elemBytes == 4U && totalBytes >= MIN_BYTES_PER_CORE &&
+            transM >= 16ULL && transK >= 8ULL) {
+            tilingKey = GET_TPL_TILING_KEY(CONFUSIONTRANSPOSED_TPL_TRANSPOSE_B32);
+        }
     } else {
         // ROUTE_GENERIC_ND (3)
         tiling->routeMode = ROUTE_GENERIC_ND;

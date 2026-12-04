@@ -23,6 +23,10 @@ __global__ __aicore__ void confusion_transpose_d(GM_ADDR x, GM_ADDR y, GM_ADDR w
         NsConfusionTransposeD::ConfusionTransposeD<uint32_t> op;
         op.Init(x, y, &tilingData);
         op.Process();
+    } else if constexpr (schMode == CONFUSIONTRANSPOSED_TPL_TRANSPOSE_B32) {
+        NsConfusionTransposeD::ConfusionTransposeD<uint32_t, true> op;
+        op.Init(x, y, &tilingData);
+        op.Process();
     } else if constexpr (schMode == CONFUSIONTRANSPOSED_TPL_SCH_MODE_3) {
         NsConfusionTransposeD::ConfusionTransposeD<uint64_t> op;
         op.Init(x, y, &tilingData);

@@ -10,6 +10,7 @@
 | 轮次 | 日期 & 作者 | Git Commit / 7-File SHA256 | 单变量核心改动 | 代表用例实测（小 / 中 / 大 Shape） | 精度 & `memcheck` | 官网状态 & 得分 | 决策 |
 | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: |
 | Base | 2026-11 @Bright | `149a031` | 首轮功能通关基线：全量 0/120 + mssanitizer 0 错 + 9/9 泛化 bit-exact PASS | 待补充 `msprof` 基线 | PASS / 0错 | AC / 待补录 | `BASELINE` |
+| R1 B32 转置 | 2026-12-04 @FUN-ACTION | Kernel SHA256 `61dd8b252ebd184b5a1d3b0ca27ad92bb1307425646ad45777affd4d67efeb2d` | 32 位二维转置用 16×8 向量砖块，边缘单独处理 | 送评前 41 对，六个目标形状几何平均 4.5188×，对照最差中位回退 1.85% | 冻结样例和 21 组泛化逐位通过，14 次 memcheck 与 4 次 racecheck 无错误，11 个 ELF 无异常可变符号 | [Pass 40.98](https://cannjudge.cn/public/ictcompetition/confusiontransposed/submission/6b12ddd685ad43bbe00471b6) | KEEP |
 
 ---
 
