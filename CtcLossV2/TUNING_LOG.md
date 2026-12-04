@@ -51,3 +51,22 @@
 - **C1 按路径裁剪 InitBuffer**：只对本 shape 实际使用的 buffer 调 `InitBuffer`（当前 43 处很可能大量未用）。
 - **C2 消除 DP 内逐 cell 标量往返**：把 alpha 递推改为整行向量化（若当前是逐列标量）。
 - **C3 合并同步点**：把连续的 SetFlag/WaitFlag 对按依赖合并，减少 5.3us 的 wait。
+
+---
+
+## 五、 下一会话待办（2026-12-05 停机前留存）
+
+**已完成**：基线 16.18us（`perf_records/20261204_160804_baseline`）、digest、官网/可见用例标尺。
+
+**代码事实（读码，未改）**：
+- `Init()` 在 `ROUTE_SMALL_S_UB_DP` 路径实际分配 **19 个 TBuf + 1 个 TQue**（`la3/shift2Off/idxVec/lossAux/lengthsChunk` 等），另有 `probInQue`；
+- `ProcessSmallSUbDp()` 每 batch 先做一串**标量建表**：`for s<uPad { idxVec.SetValue / shift1Off.SetValue / shift2Off.SetValue }`（3×uPad 次标量写）、`targetsI32` 逐元素 `GetValue→SetValue`、`sInc/eInc` 逐元素条件写；随后 `SyncSToV()`；
+- 每次 batch 还有 `SyncSToMTE2()`、`SyncMTE2ToS()` 成对出现；全 kernel 共 10 组 `SetFlag/WaitFlag` 封装；
+- 官方可见 5 例 `14.11/10.41/10.15/12.29/12.18us`，Top `4.87/4.13/4.06/4.44/4.54`，TBest `3.70~4.06`（≈launch 地板）。
+
+**下一轮单变量候选（按 ROI 排序）**：
+1. **C1 标量建表 → 向量常量表**：`idxVec/shift1Off/shift2Off` 的 3×uPad 次 `SetValue` 可用 `ArithProgression`/`CreateVecIndex` 之类一次生成；`sInc/eInc` 的逐元素条件写可改为向量比较+Select。预计省 1~2us。
+2. **C2 InitBuffer 裁剪**：只对当前 route/submode 实际引用的 buffer 调 `InitBuffer`（PRelu 实测 ≈0.1us/次，19 次 ≈1.9us，砍一半可省 ~1us）。
+3. **C3 同步合并**：`SyncSToMTE2`/`SyncMTE2ToS` 与建表后的 `SyncSToV` 若依赖不冲突可合并；`wait_ib_max=5.31us` 是最大单项。
+
+**注意**：CtcLossV2 与 PReluGradUpdate 同属 `activation_index_loss` 族，经验卡 ANTI-001/ANTI-003 同样适用；改前先跑 `opdev record CtcLossV2 0` 复现 16.18us 基线。
