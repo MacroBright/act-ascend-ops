@@ -14,13 +14,15 @@
 | R1 真机复验 | 2026-11-30 @FUN-ACTION | eba4f98 | 每核只有一批时使用单队列槽 | 910B3 六组各三对，配对几何平均 0.9992×，冻结样例中位数 10.80 → 10.90 µs | 仓库样例与独立 FP32 11/11 PASS；两版 memcheck 退出 0 并复现同一寄存器告警 | 未提交 | INCONCLUSIVE |
 | R3 4 KiB | 2026-11-30 @FUN-ACTION | 实验 24d5aa4 / tiling SHA256: 42fc8c3cfe32d839acd05921e28e7cd74b7bd0ee3fc337c43fc63dd63fa036ff | FP32 多行路径每核数据量下限 16 KiB → 4 KiB | 910B3 七组各 10 对，目标三组配对几何平均 1.8374×，全组 1.2996×，最差回退 0.09% | 仓库样例、FP32 18/18 与扩展 28/28 通过。memcheck 与插桩 racecheck 结构化错误均为 0。两版均复现同类寄存器告警 | 未提交 | LOCAL_BEST |
 
+| R4 标量广播修复 | 2026-12-04 @FUN-ACTION | `ba17aea` / Kernel SHA256 `65c874c1c25da3f25108621396e99c75e94f16c68c7052677cd7b71f848d822e` | 恢复原版 16 KiB 分核下限，长行标量广播改为按块读取和向量填充 | 910B3 配对中位数 3319.74 → 14.76、22339.92 → 49.66、22856.44 → 49.36 µs | 冻结样例和 85 组回归通过，14 项 memcheck 和 4 项 racecheck 无错误，5 个 ELF 无异常可变符号 | [Pass 31.88](https://cannjudge.cn/public/ictcompetition/layernormv3/submission/6b128fea85ad43bbe0e9b22d) | KEEP |
+
 ---
 
 ## 二、 已证伪路线与踩坑黑名单（Dead-Ends & Gotchas）
 
 > **后来者必读**：凡以下注明 `禁止重试` 的方案，不得在无新前置条件的情况下重复尝试。
 
-- *(暂无记录；如遇到负优化、WA、TLE 或编译器坑，请按 `[DEAD-END-XX]` 格式追加于此。)*
+- **[DEAD-END-01] FP32 多行 4 KiB 分核与旧标量广播组合。** `5b7b464` 的 [送评 1680134](https://cannjudge.cn/public/ictcompetition/layernormv3/submission/6b0ecbd985ad43bbe0c69ebb) 前五个公开点通过，整体 TLE。真机确认旧标量广播的逐元素搬运可使合法长行耗时超过 22 ms。R4 同时恢复原分核下限并修复此访存路径，官网全通过。隐藏点触发条件未知。复用 4 KiB 路线前需要独立验证。
 
 ---
 
@@ -33,3 +35,5 @@
 - **R1 @FUN-ACTION**：SSH 握手断开，Web IDE Bash 无输出，实例重启时 CANNLab 报资源不足。恢复后先运行冻结样例与 11 组独立 FP32 用例，复核原版及候选的 memcheck，再对固定样例和小、中、大及长行输入轮换采集。
 
 - **R1 真机复验 @FUN-ACTION**：恢复官方 SSH 后完成 36 次采集。小内维的三个用例均为 Scalar 主导。当前单缓冲配置未达到性能晋升阈值。下一条待验证假设是小内维 FP32 逐行的 Vector–Scalar 同步开销。
+
+- **R4 真机证据**：三组标量广播各三次配对，工具为 CANN 9.1 `msprof` 应用级采集。精度覆盖五种 dtype 组合，两版在对应场景复现相同的寄存器恢复告警。队伍榜单从 905.61 分、第 257 名变为 905.63 分、第 255 名。

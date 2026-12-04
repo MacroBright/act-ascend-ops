@@ -742,6 +742,16 @@ __aicore__ inline void LayerNormV3<T, U>::LoadChunkParamToFp32(
 
     // PARAMS_SUBSET: 沿 R2 周期取模加载片段
     const uint64_t r2 = tiling_->paramsR2;
+    if (r2 == 1ULL && curLen > 1ULL) {
+        LoadParamVectorToFp32(dstFp32, paramPtr, 1ULL);
+        SyncV2S();
+        const float value = dstFp32.GetValue(0U);
+        SyncS2V();
+        Duplicate<float>(dstFp32, value, static_cast<int32_t>(curLen));
+        PipeBarrier<PIPE_V>();
+        return;
+    }
+
     uint64_t written = 0ULL;
     LocalTensor<float> scratchFp32 = reduceTmpBuf_.Get<float>();
 
