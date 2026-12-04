@@ -31,7 +31,8 @@ constexpr size_t OUTPUT_IDX_UPDATE = 1U;
 constexpr uint32_t WS_SYS_SIZE = 0U;
 constexpr uint64_t RESERVED_UB_BYTES = 24576ULL;   // 16 KB 安全余量 + 8 KB Select Mode 1/2 隐式临时 UB
 constexpr uint64_t SCALAR_AUX_UB_BYTES = 128ULL;   // scalarRaw(32B) + scalarFp32(32B) + 64B 余量
-constexpr uint64_t MIN_BYTES_PER_CORE = 4096ULL;   // P1/H1-CORE: 16KB -> 4KB，允许 4~16KB 档多核分发（EXP-001）
+constexpr uint64_t MIN_BYTES_PER_CORE = 4096ULL;   // 基准粒度（>16KB 档保持 4KB，避免过度切分）
+constexpr uint64_t MIN_BYTES_PER_CORE_TINY = 2048ULL; // R3: <=16KB 档用 2KB 粒度，继续放开 4~16KB 多核分发
 constexpr uint64_t MAX_WEIGHT_CACHE_C = 4096ULL;   // 常驻 UB 权重缓存上限
 constexpr uint64_t MAX_PAD_BLOCK_COUNT = 4095ULL;  // DataCopyPad blockCount 硬件上限
 constexpr uint64_t VECTOR_ALIGN_ELEMS = 64ULL;     // Compares 256B 对齐 (64 * 4B)
@@ -261,7 +262,9 @@ inline uint64_t ComputeWeightCacheBytes(uint64_t dimC, uint32_t elemBytes)
 
 inline uint64_t ChooseUsedCores(uint64_t coreNum, uint64_t taskCount, uint64_t totalBytes)
 {
-    uint64_t byteCap = totalBytes / MIN_BYTES_PER_CORE;
+    // R3 分层粒度：<=16KB 用 2KB（避免小档 1 核串行），>16KB 用 4KB（避免 64KB 档 32 核过切分）
+    const uint64_t granularity = (totalBytes <= 16384ULL) ? MIN_BYTES_PER_CORE_TINY : MIN_BYTES_PER_CORE;
+    uint64_t byteCap = totalBytes / granularity;
     if (byteCap == 0ULL) {
         byteCap = 1ULL;
     }

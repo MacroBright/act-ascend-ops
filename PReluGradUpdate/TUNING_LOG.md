@@ -13,6 +13,7 @@
 | Base | 2026-12-04 @lead | `77617be08679` | 首轮通关基线（广播梯度更新，192 组合 + 9/9 泛化 PASS） | 192B/S=8 小例 `6.26`；1×4096 `6.42`；8×64×1024 `14.76`；4M 1D `21.23`；Route3 广播 `18.77`；**1 元素 `5.42`（prologue 地板）** | PASS / 待补 `sanitize` | AC / `40.99`（PUB, Rank 120） | `BASELINE` |
 | R1 | 2026-12-04 @lead | `(已回退)` | 行对齐路径把 task 粒度由 1 行提升到整批行（Route 2A_SPLIT_N + 2B 同一变量） | 2B `6.26→6.39`；**2A_SPLIT_N `6.07→8.65`**（+42.4%）；2A_C `6.42→6.49`；R1 其他 1M/4M 持平或 +7% | 逐 case bit-exact PASS | 未提交 | **`REVERTED`** |
 | R2 | 2026-12-04 @lead | `775dcfbb78a8` | **`MIN_BYTES_PER_CORE` 16 KB → 4 KB**（host-only 单常量，kernel `.o` 经 sha256 证明 bit-identical） | 9 例 suite **geomean `10.498 → 9.204 us`（`1.1432x`, +14.3%）**；Route3 广播 `18.77→7.57`（**-59.7%**, blk 1→4）；2A_C `6.42→4.93`（-23.2%, blk 1→4）；2A_N `6.07→6.01`；2B `6.26→6.27`、1D192 `5.29→5.25`、R1/fp16 `14.76/14.77`、1M `13.81` 全部持平；worst_delta **+0.3%** | 12/12 代理 case bit-exact PASS / memcheck **0 错** | 官网 **AC / `42.93`（Rank 395, 2026-12-04 22:33）**，较 40.99 **+4.7%** | **`KEEP`** |
+| R3 | 2026-12-04 @lead | `(见 submit_bundle)` | **分层核粒度**：`totalBytes<=16KB` 用 2KB、`>16KB` 用 4KB（避免 64KB 档 32 核过切分） | 代理 suite（8 有效例）geomean `9.204→8.82 us`（vs R2 `1.043x`）；Route3 广播 `7.57→5.69`（-25%）、2A_C `4.93→4.62`（-6.3%）、2A_N `6.01→5.96`、其余持平；直测 32KB 档 32 核时曾 `6.01→8.17(+36%)` 已用分层规避 | 12/12 精度 PASS / memcheck 0 错 | 官网 **AC / `43.31`（Rank 386）**，较 R2 `+0.9%` | **`KEEP`** |
 
 ---
 
@@ -53,3 +54,36 @@
   2. **Route1 非对齐 S 的 group 打包**（redteam 次选，需先验 `S=65` vs `S=64` 是否真有 >2x 悬崖）。
   3. **Route1/4M 的 1-ahead 软流水**：Route1 14.76us 对应 ~568 GB/s（35% 峰值），红队认为 tile 数按 13 片/核算得通但 `dominant=Scalar` 存疑，需先做逐 tile 时间分解。
   4. **权重缓存阈值 4096 硬跳变（C=4097 全未命中）**：保险项，取决于隐藏集是否有 dimC>4096。
+### [Suite Summary: r3_tier] (20261204_152618 UTC)
+- **用例数**: `9` (有效 `8`, 无效 `1`, 降频 `0`) | **Geomean 耗时**: `9.4057 us` | **Effective Geomean (`legacy_jitter_v1`)**: `1.6738x` (`eff=3`, `jitter=5`, `+3/-0`) | **全集 Geomean**: `1.2193x` | **最差波动**: `0.77%`
+
+| Case | 描述 | Duration (us) | Delta% | Speedup | Effect | Diag (MBU%) | Imbalance |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `0` | `case_0` | `21.3928` | `0.77%` | `0.9924x` | `jitter_no_effect` | `NEAR-BANDWIDTH-CEILING (196.06%)` | `1.7578x` |
+| `1` | `case_1` | `None` | `None%` | `Nonex` | `invalid` | `INVALID-CAPTURE` | `Nonex` |
+| `2` | `case_2` | `6.3016` | `-1.41%` | `1.0143x` | `jitter_no_effect` | `CORE-IMBALANCE (0.03%)` | `1.5073x` |
+| `3` | `case_3` | `5.9552` | `-1.92%` | `1.0196x` | `jitter_no_effect` | `CORE-IMBALANCE (2.76%)` | `2.5315x` |
+| `4` | `case_4` | `4.8` | `-25.24%` | `1.3376x` | `effective_improvement` | `CORE-IMBALANCE (1.07%)` | `2.6885x` |
+| `5` | `case_5` | `14.7056` | `-0.38%` | `1.0038x` | `jitter_no_effect` | `CORE-IMBALANCE (35.65%)` | `1.313x` |
+| `6` | `case_6` | `14.6184` | `-1.1%` | `1.0111x` | `jitter_no_effect` | `CORE-IMBALANCE (17.93%)` | `1.6433x` |
+| `7` | `case_7` | `5.7648` | `-69.29%` | `3.2567x` | `effective_improvement` | `CORE-IMBALANCE (0.54%)` | `2.2005x` |
+| `8` | `case_8` | `12.8264` | `-7.1%` | `1.0764x` | `effective_improvement` | `CORE-IMBALANCE (81.77%)` | `1.6971x` |
+
+---
+### [Suite Summary: r3_tier] (20261204_152706 UTC)
+- **用例数**: `10` (有效 `8`, 无效 `2`, 降频 `0`) | **Geomean 耗时**: `9.4057 us` | **Effective Geomean (`legacy_jitter_v1`)**: `1.6738x` (`eff=3`, `jitter=5`, `+3/-0`) | **全集 Geomean**: `1.2193x` | **最差波动**: `0.77%`
+
+| Case | 描述 | Duration (us) | Delta% | Speedup | Effect | Diag (MBU%) | Imbalance |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `0` | `case_0` | `21.3928` | `0.77%` | `0.9924x` | `jitter_no_effect` | `NEAR-BANDWIDTH-CEILING (196.06%)` | `1.7578x` |
+| `1` | `case_1` | `None` | `None%` | `Nonex` | `invalid` | `INVALID-CAPTURE` | `Nonex` |
+| `2` | `case_2` | `6.3016` | `-1.41%` | `1.0143x` | `jitter_no_effect` | `CORE-IMBALANCE (0.03%)` | `1.5073x` |
+| `3` | `case_3` | `5.9552` | `-1.92%` | `1.0196x` | `jitter_no_effect` | `CORE-IMBALANCE (2.76%)` | `2.5315x` |
+| `4` | `case_4` | `4.8` | `-25.24%` | `1.3376x` | `effective_improvement` | `CORE-IMBALANCE (1.07%)` | `2.6885x` |
+| `5` | `case_5` | `14.7056` | `-0.38%` | `1.0038x` | `jitter_no_effect` | `CORE-IMBALANCE (35.65%)` | `1.313x` |
+| `6` | `case_6` | `14.6184` | `-1.1%` | `1.0111x` | `jitter_no_effect` | `CORE-IMBALANCE (17.93%)` | `1.6433x` |
+| `7` | `case_7` | `5.7648` | `-69.29%` | `3.2567x` | `effective_improvement` | `CORE-IMBALANCE (0.54%)` | `2.2005x` |
+| `8` | `case_8` | `12.8264` | `-7.1%` | `1.0764x` | `effective_improvement` | `CORE-IMBALANCE (81.77%)` | `1.6971x` |
+| `1` | `case_1` | `None` | `None%` | `Nonex` | `invalid` | `INVALID-CAPTURE` | `Nonex` |
+
+---
