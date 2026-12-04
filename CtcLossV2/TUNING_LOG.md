@@ -70,3 +70,27 @@
 3. **C3 同步合并**：`SyncSToMTE2`/`SyncMTE2ToS` 与建表后的 `SyncSToV` 若依赖不冲突可合并；`wait_ib_max=5.31us` 是最大单项。
 
 **注意**：CtcLossV2 与 PReluGradUpdate 同属 `activation_index_loss` 族，经验卡 ANTI-001/ANTI-003 同样适用；改前先跑 `opdev record CtcLossV2 0` 复现 16.18us 基线。
+
+### 追加发现（2026-12-05 00:2x，读码，无需上板）
+
+**全 kernel 有 83 处 `PipeBarrier<PIPE_V>()`，其中 DP 内层时间步循环（`ProcessSmallSUbDp` 的 `while (tCur < t_i)` 段，约 1040~1200 行）里就有 27 处**，
+而且大多出现在「纯 Vector 依赖」之间，例如：
+
+```cpp
+Sub(dstA, srcA, maxAlpha, ...);   PipeBarrier<PIPE_V>();
+Sub(la2, la2, maxAlpha, ...);     PipeBarrier<PIPE_V>();
+Exp(dstA, dstA, ...);             PipeBarrier<PIPE_V>();
+Exp(la2, la2, ...);               PipeBarrier<PIPE_V>();
+Add(dstA, dstA, la2, ...);        PipeBarrier<PIPE_V>();
+```
+
+同一 pipe（V）上的指令本就顺序执行，这些 barrier 只是**把向量流水线整条排空**；T=10 步 × 每步 ~20 个 barrier
+是 16.18us 里 52% scalar/wait 的最可疑来源（`wait_ib_max=5.31us` 与之吻合）。
+
+**下一轮首选单变量（记为 C0，优先于 C1/C2/C3）**：
+- 只删除「相邻两条 Vector 指令之间、且不跨 pipe/不涉及 `GetValue`/`SetValue`/`Sync`」的 `PipeBarrier<PIPE_V>()`；
+- **必须保留**的：`Gather/Select/Compare` 之后若紧跟 UB 标量读（`sInc.GetValue`/`targetsI32.GetValue`）、
+  以及 Vector → MTE2/MTE3/S 的跨 pipe 屏障；
+- 验收：`record` 复测 case0（基线 16.18us），≥3% 才进 suite；精度必须逐用例 PASS + memcheck 0。
+
+预期：DP 每步少排空 ~15 次流水线，T=10 时约 1~2us（6~12%）。
