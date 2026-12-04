@@ -10,7 +10,7 @@
 
 ## 一、算子规格与接口契约 (Spec Analysis)
 
-综合分析工程骨架 [`pad_v3_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_host/pad_v3_grad_def.cpp)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/samples/reference.py)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/samples/case.json) 与官方 [`ops-math-master/conversion/pad_v3_grad`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-math-master/conversion/pad_v3_grad/op_host/pad_v3_grad_def.cpp)：
+综合分析工程骨架 [`pad_v3_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_host/pad_v3_grad_def.cpp)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/samples/reference.py)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/samples/case.json) 与官方 [`ops-math-master/conversion/pad_v3_grad`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-math-master/conversion/pad_v3_grad/op_host/pad_v3_grad_def.cpp)：
 
 ### 1.1 输入 / 输出 / 属性契约
 - **输入张量 `x`** (`REQUIRED`, `FORMAT_ND`, `AutoContiguous()`):
@@ -18,7 +18,7 @@
   - 形状记作 $S_{in} = (D_0, D_1, \dots, D_{R-1})$，秩 $1 \le R \le 8$。
 - **输入张量 `paddings`** (`REQUIRED`, `FORMAT_ND`, `AutoContiguous()`):
   - 数据类型支持 `ge::DT_INT32` 与 `ge::DT_INT64`，元素总数为 $2R$（常见形状 `[R, 2]`、`[2, R]` 或 `[2R]`）。
-  - **关键骨架缺口与修正**：当前骨架 [`pad_v3_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_host/pad_v3_grad_def.cpp#L18-L23) 未给 `paddings` 声明 `.ValueDepend(OPTIONAL)`。由于 [`op_host/CMakeLists.txt`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_host/CMakeLists.txt#L50-L51) 采用自动生成的 `autogen/aclnn_*.cpp`（且 CANNJudge 仅允许修改 7 核心文件），必须为 `paddings` 添加 `.ValueDepend(OPTIONAL)`，并在 `InferShape` 与 `Tiling` 中分别注册 `.InputsDataDependency({1})` 与 `.TilingInputsDataDependency({1})`，确保自动生成的 `aclnnPadV3GradGetWorkspaceSize` 将 `paddings` D2H 后供 Host 读取；同时保留 Kernel 读取 `GM_ADDR paddings` 兜底路径以应对非常量 `paddings` 或未注入 Host 数据的 UT 场景。
+  - **关键骨架缺口与修正**：当前骨架 [`pad_v3_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_host/pad_v3_grad_def.cpp#L18-L23) 未给 `paddings` 声明 `.ValueDepend(OPTIONAL)`。由于 [`op_host/CMakeLists.txt`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_host/CMakeLists.txt#L50-L51) 采用自动生成的 `autogen/aclnn_*.cpp`（且 CANNJudge 仅允许修改 7 核心文件），必须为 `paddings` 添加 `.ValueDepend(OPTIONAL)`，并在 `InferShape` 与 `Tiling` 中分别注册 `.InputsDataDependency({1})` 与 `.TilingInputsDataDependency({1})`，确保自动生成的 `aclnnPadV3GradGetWorkspaceSize` 将 `paddings` D2H 后供 Host 读取；同时保留 Kernel 读取 `GM_ADDR paddings` 兜底路径以应对非常量 `paddings` 或未注入 Host 数据的 UT 场景。
 - **输出张量 `y`** (`REQUIRED`, `FORMAT_ND`, `AutoContiguous()`):
   - 反向梯度输出张量 $Y = \text{grad\_x}$（对应正向 `PadV3` 之前的原张量形状 $S_{out} = (O_0, O_1, \dots, O_{R-1})$），dtype 与 `x` 一致。
 - **属性 `mode`** (`OPTIONAL`, `String`, 默认 `"reflect"`):
@@ -27,12 +27,12 @@
   - `true`：成对交错排布 $[f_0, b_0, f_1, b_1, \dots, f_{R-1}, b_{R-1}]$（对应 `[R, 2]` 行主序）；
   - `false`：前后半段排布 $[f_0, f_1, \dots, f_{R-1}, b_0, b_1, \dots, b_{R-1}]$（对应 `[2, R]` 行主序）。
 - **数据类型（Dtype）支持与修正**：
-  - 骨架 `pad_v3_grad_def.cpp` 当前仅注册了 `{ge::DT_FLOAT16, ge::DT_FLOAT}`，但骨架 [`pad_v3_grad_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_host/pad_v3_grad_tiling.cpp#L82) 已显式判断 `ge::DT_BF16`，`reference.py` 已实现 `bfloat16` 支持，官方 `pad_v3_grad_def.cpp` 亦注册 `{ge::DT_BF16, ge::DT_FLOAT16, ge::DT_FLOAT}` × `{ge::DT_INT32, ge::DT_INT64}`。
+  - 骨架 `pad_v3_grad_def.cpp` 当前仅注册了 `{ge::DT_FLOAT16, ge::DT_FLOAT}`，但骨架 [`pad_v3_grad_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_host/pad_v3_grad_tiling.cpp#L82) 已显式判断 `ge::DT_BF16`，`reference.py` 已实现 `bfloat16` 支持，官方 `pad_v3_grad_def.cpp` 亦注册 `{ge::DT_BF16, ge::DT_FLOAT16, ge::DT_FLOAT}` × `{ge::DT_INT32, ge::DT_INT64}`。
   - **改造**：在 `pad_v3_grad_def.cpp` 补齐 `ge::DT_BF16`（共 6 组 `(x/y, paddings)` dtype 组合）。
 - **硬件配置**：`this->AICore().AddConfig("ascend910b")`。
 
 ### 1.2 `InferShape` 校验与推导逻辑修正
-骨架 [`pad_v3_grad_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_host/pad_v3_grad_infershape.cpp#L28-L30) 当前直接执行 `*output_shape = *in_shape`，导致输出形状错误（如 `case.json` 输入 `[1,1,8,8]`、`paddings=[[0,0],[0,0],[2,2],[2,2]]` 应推导为 `[1,1,4,4]`）。修正如下：
+骨架 [`pad_v3_grad_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_host/pad_v3_grad_infershape.cpp#L28-L30) 当前直接执行 `*output_shape = *in_shape`，导致输出形状错误（如 `case.json` 输入 `[1,1,8,8]`、`paddings=[[0,0],[0,0],[2,2],[2,2]]` 应推导为 `[1,1,4,4]`）。修正如下：
 1. 空指针检查：`x_shape`、`y_shape` 非空；若 `IsUnknownRank(*x_shape)` 则设 `SetUnknownRank(*y_shape)` 返回 `GRAPH_SUCCESS`。
 2. `rank = x_shape->GetDimNum()`，校验 `1 <= rank <= 8`（`rank == 0` 标量非法，返回 `GRAPH_FAILED`）。
 3. 获取 `paddings_tensor = context->GetInputTensor(1)`：若 `paddings_tensor == nullptr` 或 `!IsConstTensor(paddings_tensor)` 或 `GetData<void>() == nullptr`，将 `y_shape` 设为 `rank` 维全 `-1`（`UNKNOWN_DIM`）并返回 `GRAPH_SUCCESS`。
@@ -66,7 +66,7 @@ $$Y = (F_0 \circ F_1 \circ \dots \circ F_{R-1})(X)$$
 
 > **关键推导细节（与 `reference.py` 一致）**：
 > 1. 非负取模定义：$a \bmod P \triangleq ((a \bmod P) + P) \bmod P \in [0, P)$。
-> 2. **多周期折叠（$f > n-1$ 或 $b > n-1$）**：[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/samples/reference.py#L10) 明确注明 CANN 内置允许 `front/back` 大于输出维尺寸并按周期多次折叠（而非只折一次）。因此工程实现**绝不可只用单次反射下标公式而丢弃超出部分**；必须支持周期折叠累加，同时对满足单折条件（$f, b \le n - 1 + \text{modeOffset}$）的场景走更紧凑的快速路径。
+> 2. **多周期折叠（$f > n-1$ 或 $b > n-1$）**：[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/samples/reference.py#L10) 明确注明 CANN 内置允许 `front/back` 大于输出维尺寸并按周期多次折叠（而非只折一次）。因此工程实现**绝不可只用单次反射下标公式而丢弃超出部分**；必须支持周期折叠累加，同时对满足单折条件（$f, b \le n - 1 + \text{modeOffset}$）的场景走更紧凑的快速路径。
 
 ### 2.3 边界条件与数值精度保护
 1. **空张量 / 零尺寸维**：
@@ -227,7 +227,7 @@ $$\text{ubBudgetBytes} = \text{ubSize} - 16384 \quad (\text{910B3 上为 } 180,2
 ## 六、`TilingData`、`TilingKey` 设计与 CANNJudge 7 文件改造清单
 
 ### 6.1 `PadV3GradTilingData` 结构体设计
-文件：[`op_kernel/pad_v3_grad_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad_tiling_data.h)
+文件：[`op_kernel/pad_v3_grad_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad_tiling_data.h)
 
 ```cpp
 #ifndef _PADV3GRAD_TILING_DATA_H_
@@ -289,7 +289,7 @@ struct PadV3GradTilingData {
 - 结构体大小：$10 \times 4\text{B} + 6 \times 8\text{B} + 2 \times 4\text{B} + 6 \times 8 \times 8\text{B} = 480\text{ B} \ll 4096\text{ B}$，全字段自然对齐、无隐式填充。
 
 ### 6.2 `TilingKey` 设计
-文件：[`op_kernel/pad_v3_grad_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad_tiling_key.h)
+文件：[`op_kernel/pad_v3_grad_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad_tiling_key.h)
 - 采用单一枚举轴 `schMode` 按数据类型特化（3 个编译实例，保持构建极速并兼容现有 UT `ICPU_SET_TILING_KEY(1)` 对应 `float`）：
   - `PADV3GRAD_TPL_SCH_MODE_0 = 0` $\rightarrow$ `half` (`ge::DT_FLOAT16`)
   - `PADV3GRAD_TPL_SCH_MODE_1 = 1` $\rightarrow$ `float` (`ge::DT_FLOAT`)

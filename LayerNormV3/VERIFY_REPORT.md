@@ -23,13 +23,13 @@
 
 | # | 文件 | 审计结论 | 核查要点 |
 | :---: | :--- | :---: | :--- |
-| 1 | [`layer_norm_v3_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_host/layer_norm_v3_def.cpp) | PASS | 5 列 dtype 完整配对（`FP32/FP16/BF16` 同型 + `FP16/BF16` 配 `FP32` 权重与统计量）；`mean`/`rstd` 保持 `OPTIONAL`；`epsilon=1e-5`；`AddConfig("ascend910b")` |
-| 2 | [`layer_norm_v3_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_host/layer_norm_v3_infershape.cpp) | PASS | 支持 `UNKNOWN_RANK` (`-2`) 与 0 维标量；负轴正规化与越界校验；`gamma`/`beta` 与 `x[dParam:]` 后缀校验；`mean`/`rstd` 判空并将 `[dNorm, R)` 置 `1` |
-| 3 | [`layer_norm_v3_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_host/layer_norm_v3_tiling.cpp) | PASS | 运行时调用 `GetCoreNumAiv()`、`GetCoreMemSize(UB)`、`GetLibApiWorkSpaceSize()`；`innerSize == 0` 返回 `GRAPH_FAILED`、`outerSize == 0` 安全早退；`MIN_BYTES_PER_CORE = 16KB` + `former/tail` 切分；4 路 UB 预算与 Kernel `Init` 严格一致；Route 3 下发 `SetScheduleMode(1U)` 与 `userWsBytes + sysWsSize` |
-| 4 | [`layer_norm_v3_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_data.h) | PASS | 136B 纯 POD，`alignof == 8`，零隐式 padding，与 Host/Kernel 字段语义和单位一致 |
-| 5 | [`layer_norm_v3_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_key.h) | PASS | `schMode` 位宽 3-bit，覆盖 `0..4` 共 5 组模板参数 |
-| 6 | [`layer_norm_v3.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3.cpp) | PASS | `if constexpr` 精确实例化 5 组 `LayerNormV3<T, U>` 并传入 `GetUserWorkspace(workspace)` |
-| 7 | [`layer_norm_v3.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3.h) | PASS | 4 路路由真实分发；全路径 FP32 累加 + 分块 Chan-Welford + `Sqrt`+`1/std`；`half`/`bfloat16_t` 写回统一用 `RoundMode::CAST_RINT`；`DataCopy` 全 32B 校验、非对齐走 `DataCopyPad`（`blockCount <= 255 <= 4095`，2D 搬入开启 `int8_t` 右侧零填充）；独立 `TQue`/`TBuf` + `V_S`/`S_V`/`MTE3_S` 同步；空张量及空指针防御完整 |
+| 1 | [`layer_norm_v3_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_host/layer_norm_v3_def.cpp) | PASS | 5 列 dtype 完整配对（`FP32/FP16/BF16` 同型 + `FP16/BF16` 配 `FP32` 权重与统计量）；`mean`/`rstd` 保持 `OPTIONAL`；`epsilon=1e-5`；`AddConfig("ascend910b")` |
+| 2 | [`layer_norm_v3_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_host/layer_norm_v3_infershape.cpp) | PASS | 支持 `UNKNOWN_RANK` (`-2`) 与 0 维标量；负轴正规化与越界校验；`gamma`/`beta` 与 `x[dParam:]` 后缀校验；`mean`/`rstd` 判空并将 `[dNorm, R)` 置 `1` |
+| 3 | [`layer_norm_v3_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_host/layer_norm_v3_tiling.cpp) | PASS | 运行时调用 `GetCoreNumAiv()`、`GetCoreMemSize(UB)`、`GetLibApiWorkSpaceSize()`；`innerSize == 0` 返回 `GRAPH_FAILED`、`outerSize == 0` 安全早退；`MIN_BYTES_PER_CORE = 16KB` + `former/tail` 切分；4 路 UB 预算与 Kernel `Init` 严格一致；Route 3 下发 `SetScheduleMode(1U)` 与 `userWsBytes + sysWsSize` |
+| 4 | [`layer_norm_v3_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_data.h) | PASS | 136B 纯 POD，`alignof == 8`，零隐式 padding，与 Host/Kernel 字段语义和单位一致 |
+| 5 | [`layer_norm_v3_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_key.h) | PASS | `schMode` 位宽 3-bit，覆盖 `0..4` 共 5 组模板参数 |
+| 6 | [`layer_norm_v3.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3.cpp) | PASS | `if constexpr` 精确实例化 5 组 `LayerNormV3<T, U>` 并传入 `GetUserWorkspace(workspace)` |
+| 7 | [`layer_norm_v3.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3.h) | PASS | 4 路路由真实分发；全路径 FP32 累加 + 分块 Chan-Welford + `Sqrt`+`1/std`；`half`/`bfloat16_t` 写回统一用 `RoundMode::CAST_RINT`；`DataCopy` 全 32B 校验、非对齐走 `DataCopyPad`（`blockCount <= 255 <= 4095`，2D 搬入开启 `int8_t` 右侧零填充）；独立 `TQue`/`TBuf` + `V_S`/`S_V`/`MTE3_S` 同步；空张量及空指针防御完整 |
 
 ---
 
@@ -175,8 +175,8 @@
   - 唯独对比 `LayerNormV3/code/samples/reference.py`（`ml_dtypes.bfloat16`）：`reference.py` 未做 FP32 提升，而是用 7-bit `bfloat16` 顺序左到右累加 `np.mean`/`np.var`（除数为 `float32(H)`）、并在 `bfloat16` 中计算 `x - mean`。原 FP32 提升核在 `[4, 6, 8]` `bfloat16` 上与 `reference.py` 偏差达 **`52.60%~60.94%`（`101~117/192`）**，在 `[4, 16, 32]` 上高达 `88.62%~97.51%`。
 
 ### 9.2 最小改动修复
-- [`layer_norm_v3.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3.h)：新增 IEEE-754 RNE 舍入辅助 `RneBf16` 与 `ComputeBf16SeqMeanVar`，仅在 `if constexpr (std::is_same_v<T, bfloat16_t>)` 分支（`schMode=2/4`）严格按 `reference.py` 语义执行左到右 `bfloat16` 顺序累加均值/方差（除 `float32(H)`）及 `bfloat16` 量化 `(x - mean)`；`float32` / `float16` / `float16+float32` 向量化路径零改动。
-- [`layer_norm_v3_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_host/layer_norm_v3_tiling.cpp)：`DT_BF16` 大内维走单核顺序 `Route 2`（不切分跨核 `Route 3`），保障任意大 `H` 下顺序累加完全一致。
+- [`layer_norm_v3.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3.h)：新增 IEEE-754 RNE 舍入辅助 `RneBf16` 与 `ComputeBf16SeqMeanVar`，仅在 `if constexpr (std::is_same_v<T, bfloat16_t>)` 分支（`schMode=2/4`）严格按 `reference.py` 语义执行左到右 `bfloat16` 顺序累加均值/方差（除 `float32(H)`）及 `bfloat16` 量化 `(x - mean)`；`float32` / `float16` / `float16+float32` 向量化路径零改动。
+- [`layer_norm_v3_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_host/layer_norm_v3_tiling.cpp)：`DT_BF16` 大内维走单核顺序 `Route 2`（不切分跨核 `Route 3`），保障任意大 `H` 下顺序累加完全一致。
 
 ### 9.3 910B3（CANN 9.1.0）真机回归实证
 - **`build.sh -j8 -e` (`case0`)**：`PASS: y.bin 0/192`, `mean.bin 0/4`, `rstd.bin 0/4`, **`PASSED`**。
@@ -187,7 +187,7 @@
   - 8 组 `FP32`/`FP16`/`FP16+FP32` 全 4 路（含 Route 3 `[1, 262144]` 与 `bna!=bpa`）回归：**`0` 退化**。
 - **ELF 符号校验（5/5 `.o`）**：`.data=0x08`、`.bl_uninit=0x18`、零 `.bss`、零可变 device global。
 - **`mssanitizer --tool=memcheck`（6 组核含 `schMode=4` BF16 路径）**：**0 errors**。
-- **导出与同步**：`./scripts/opdev export LayerNormV3` 已刷新 [`LayerNormV3/submit_bundle/`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/submit_bundle) 并同步至云端 `/mnt/workspace/huawei_ACT_ascend/LayerNormV3/`。
+- **导出与同步**：`./scripts/opdev export LayerNormV3` 已刷新 [`LayerNormV3/submit_bundle/`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/submit_bundle) 并同步至云端 `/mnt/workspace/huawei_ACT_ascend/LayerNormV3/`。
 
 ---
 
@@ -201,19 +201,19 @@
   3. 空归约维 `innerSize == 0`（如 `[4, 0, 8]`）。
 
 ### 10.2 最小改动修复
-- [`layer_norm_v3_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_data.h)：新增 `PARAMS_GENERAL_BCAST = 3U` 与 8B 对齐广播元数据（`sizeof=336, alignof=8`，`g++ -Wpadded` 零告警）。
-- [`layer_norm_v3_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_host/layer_norm_v3_infershape.cpp) & [`layer_norm_v3_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_host/layer_norm_v3_tiling.cpp)：
+- [`layer_norm_v3_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_data.h)：新增 `PARAMS_GENERAL_BCAST = 3U` 与 8B 对齐广播元数据（`sizeof=336, alignof=8`，`g++ -Wpadded` 零告警）。
+- [`layer_norm_v3_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_host/layer_norm_v3_infershape.cpp) & [`layer_norm_v3_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_host/layer_norm_v3_tiling.cpp)：
   - 放宽 `begin_params_axis` 至 `[-rank, rank]`；
   - `innerSize == 0` 返回 `GRAPH_SUCCESS` 并由 Kernel `ProcessEmptyInner()` 向 `mean/rstd` 写入 `NaN`；
   - 新增 `BuildParamBroadcastStrides`：连续后缀（含 `[1, 6, 8]`、`[1, 8]`、`[1]`、`[8]`、`[4, 6, 8]`、`bpa==rank`）零开销归约至原有 `PARAMS_EQUAL/SUBSET/SUPERSET` 快路径，非连续广播（如 `[6, 1]`、`[4, 1, 8]`、`[4, 6, 1]` 及 `reference.py` 尾部补 1 的 `[6]`）走 `PARAMS_GENERAL_BCAST`。
-- [`layer_norm_v3.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3.h)：新增 `LoadParamGeneralBcast` 与 `ProcessEmptyInner` 并在 `Init`/`Process`/`LoadFullRowParams`/`LoadChunkParamToFp32`/`ProcessSingleRowFull` 接入。
+- [`layer_norm_v3.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3.h)：新增 `LoadParamGeneralBcast` 与 `ProcessEmptyInner` 并在 `Init`/`Process`/`LoadFullRowParams`/`LoadChunkParamToFp32`/`ProcessSingleRowFull` 接入。
 
 ### 10.3 910B3（CANN 9.1.0）真机回归实证
 - **`ABI` & `case0`（`build.sh -j8 -e`）**：`sizeof=336, alignof=8` 零 `-Wpadded`；`y 0/192, mean 0/4, rstd 0/4`, **`PASSED`**。
 - **`verify_lnv3_r3.py`（45/45 PASS，`total_fails=0`）**：全覆盖 `bcast_1x8/6x1/1/short_8/short_6/lead1/full_468/4x1x8/4x6x1`、`bpa_eq_rank`、Route 2 `[2, 6, 10000]×[6, 1]` 与 `empty_inner_{fp32,fp16,bf16}`（`rc=0` + `mean/rstd=NaN`），其中全部 `BF16` / `BF16+FP32` 用例 `0` bit-diff。
 - **`verify_lnv3_bf16.py`（27/27 PASS，`total_fails=0`）**：`BF16` / `BF16+FP32` / `FP32` / `FP16` / Route 3 零退化。
 - **ELF 符号校验（5/5 `.o`）**：`.data=0x08`、`.bl_uninit=0x18`、零 `.bss`；**`mssanitizer --tool=memcheck`**：0 errors。
-- **导出与同步**：`./scripts/opdev export LayerNormV3` 已刷新 [`LayerNormV3/submit_bundle/`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/submit_bundle) 并同步至云端。
+- **导出与同步**：`./scripts/opdev export LayerNormV3` 已刷新 [`LayerNormV3/submit_bundle/`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/submit_bundle) 并同步至云端。
 
 ---
 
@@ -227,13 +227,13 @@
   2. **独立 `mean`/`rstd` dtype（如 `x=BF16, gamma/beta=FP32, mean/rstd=BF16` 对齐 `reference.py:58`，或 `x=BF16/FP16, gamma/beta=BF16/FP16, mean/rstd=FP32`）**：`layer_norm_v3.json` 的 `simplifiedKey` 仅匹配 `(x, gamma, beta, y)`，可直通进入 Tiling，但原代码强校验 `mean/rstd == paramDtype` 拦截为 `561002`。
 
 ### 11.2 最小改动修复
-- [`layer_norm_v3_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_data.h)：复用 `bcastReserved` 拆分为 `uint16_t meanDtype, rstdDtype`（`0:float, 1:half, 2:bf16`），保持 `sizeof=336, alignof=8` 零 padding。
-- [`layer_norm_v3_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_host/layer_norm_v3_tiling.cpp)：以 `GetOutputShape(idx) != nullptr && desc->GetDataType() != DT_UNDEFINED` 精确判断 `hasMean`/`hasRstd`；通过 `EncodeStatDtype` 独立解析 `mean`/`rstd` 的 `{FP32, FP16, BF16}` 并以 `min(meanElemBytes, rstdElemBytes)` 保证多核 32B 行边界对齐。
-- [`layer_norm_v3.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3.h)：`meanPtr_`/`rstdPtr_` 改为 `GM_ADDR`，`FlushMeanRstdBatch` 分别按 `meanDtype`/`rstdDtype` 独立写回 `float`/`half`/`bfloat16_t`（零新增 `.o`）。
+- [`layer_norm_v3_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_data.h)：复用 `bcastReserved` 拆分为 `uint16_t meanDtype, rstdDtype`（`0:float, 1:half, 2:bf16`），保持 `sizeof=336, alignof=8` 零 padding。
+- [`layer_norm_v3_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_host/layer_norm_v3_tiling.cpp)：以 `GetOutputShape(idx) != nullptr && desc->GetDataType() != DT_UNDEFINED` 精确判断 `hasMean`/`hasRstd`；通过 `EncodeStatDtype` 独立解析 `mean`/`rstd` 的 `{FP32, FP16, BF16}` 并以 `min(meanElemBytes, rstdElemBytes)` 保证多核 32B 行边界对齐。
+- [`layer_norm_v3.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3.h)：`meanPtr_`/`rstdPtr_` 改为 `GM_ADDR`，`FlushMeanRstdBatch` 分别按 `meanDtype`/`rstdDtype` 独立写回 `float`/`half`/`bfloat16_t`（零新增 `.o`）。
 
 ### 11.3 910B3（CANN 9.1.0）全量验收实证（88/88 PASS）
 - **`ABI` & `case0`（`build.sh -j8 -e`）**：`sizeof=336, alignof=8` 零 `-Wpadded`；`y 0/192, mean 0/4, rstd 0/4, PASSED`。
 - **`verify_lnv3_r4.py`（16/16 PASS，`total_fails=0`）**：`bf16_g32_mBF16`、`fp16_g32_mFP16`、`bf16_g16_mFP32`、`fp16_g16_mFP32`、`bf16_g32_mFP32`、`fp16_g32_mFP32`、`bf16_nomr`、`bf16_only_m`、`bf16_only_r`、`fp16_nomr`、`fp16_only_m`、`fp16_only_r`、`fp32_nomr`、`bf16_g32_nomr`、`fp16_g32_nomr`、`bf16_mixed_mr` 全部 `rc=0, bad=(0,0,0)`。
 - **`verify_lnv3_r3.py`（45/45 PASS）+ `verify_lnv3_bf16.py`（27/27 PASS）**：零退化。
 - **ELF 符号校验（5/5 `.o`）**：`.data=0x08`、`.bl_uninit=0x18`、零 `.bss`；**`mssanitizer --tool=memcheck`**：0 errors。
-- **导出与同步**：`./scripts/opdev export LayerNormV3` 已刷新 [`LayerNormV3/submit_bundle/`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/submit_bundle) 并同步至云端。
+- **导出与同步**：`./scripts/opdev export LayerNormV3` 已刷新 [`LayerNormV3/submit_bundle/`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/submit_bundle) 并同步至云端。

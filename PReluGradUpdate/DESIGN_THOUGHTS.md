@@ -9,13 +9,13 @@
 
 ## 一、算子规格与接口契约 (Spec Analysis)
 
-依据工程骨架 [`p_relu_grad_update_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/op_host/p_relu_grad_update_def.cpp)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/samples/case.json)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/samples/reference.py) 及 [`ops-nn` 融合规范](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/activation/p_relu_grad_update/docs/PReluGradFusionPass.md)：
+依据工程骨架 [`p_relu_grad_update_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/op_host/p_relu_grad_update_def.cpp)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/samples/case.json)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/samples/reference.py) 及 [`ops-nn` 融合规范](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/activation/p_relu_grad_update/docs/PReluGradFusionPass.md)：
 
 ### 1.1 核心契约澄清：`PReluGradUpdate` vs `PReluGrad`
 
 > [!IMPORTANT]
 > **关键事实纠正**：`PReluGradUpdate` **不是**带通道求和的完整 `PReluGrad`（`aclnnPreluBackward`）。  
-> 根据 `ops-nn` 的 `PReluGradFusionPass` 拆分规范以及本工程 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/samples/reference.py#L28-L30) 的明确说明：
+> 根据 `ops-nn` 的 `PReluGradFusionPass` 拆分规范以及本工程 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/samples/reference.py#L28-L30) 的明确说明：
 > - 完整的 `PReluGrad` 被拆分为两个算子：**`PReluGradUpdate`**（逐元素计算 `dx` 与未归约中间张量 `update`）和 **`PReluGradReduce`**（将 `update` 沿非通道维规约为 `da`）。
 > - 本算子 `PReluGradUpdate` 的第二输出 **`update` 与 `features`（或 `BroadcastShape(grads, features)`）同形**，**不做通道维求和，不存在 `da` 归约**！
 
@@ -35,7 +35,7 @@
 
 ### 1.3 骨架 `InferShape` 缺陷定位与修正方案
 
-当前骨架 [`p_relu_grad_update_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/op_host/p_relu_grad_update_infershape.cpp#L13-L33) 存在明显错误：
+当前骨架 [`p_relu_grad_update_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/op_host/p_relu_grad_update_infershape.cpp#L13-L33) 存在明显错误：
 - 循环 `i = 0, 1` 中将 `dx`（输出 0）直接设为 `GetInputShape(0)`（`grads`），将 `update`（输出 1）设为 `GetInputShape(1)`（`features`）。当 `grads` 与 `features` 为可广播但形状不完全相同的张量时，`dx` 推导结果错误且未校验广播兼容性。
 
 **修正方案**（对齐 [`prelu_grad_infershape.cpp`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/activation/p_relu_grad_update/op_host/prelu_grad_infershape.cpp#L59-L95)）：
@@ -51,7 +51,7 @@
 
 ### 2.1 分段数学公式（逐行核对 `reference.py`）
 
-根据 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/samples/reference.py#L62-L64)：
+根据 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/samples/reference.py#L62-L64)：
 ```python
 pos = f > 0
 dx = np.where(pos, g, g * wb)
@@ -88,13 +88,13 @@ PReLU 的 `weights` 广播规则为**通道维对齐（第 1 轴对齐）**，�
 - 设广播后计算形状 `outShape` 维度为 $(D_0, D_1, \dots, D_{R-1})$（其中 $D_0 = N$，$D_1 = C$，$S = \prod_{i=2}^{R-1} D_i$，当 $R \le 2$ 时 $S = 1$）。
 - **`weights` 归一化为 `weightsAligned`（秩为 $R$）**：
   1. **标量权重**（`weights` 为 `[]`、`[1]` 或全 `1` 多维如 `[1, 1, 1, 1]`，即 `weightNumel == 1`）：等价于 $[1, 1, \dots, 1]$，广播至所有输出元素；
-  2. **1-D 按通道权重**（`weights` 为 `[C]`，$R \ge 2$）：映射为 $[1, C, 1, \dots, 1]$（对应 [`reference.py:59`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/samples/reference.py#L59) 的 `w_shape = [1, w.shape[0]] + [1] * (f.ndim - 2)`）；
+  2. **1-D 按通道权重**（`weights` 为 `[C]`，$R \ge 2$）：映射为 $[1, C, 1, \dots, 1]$（对应 [`reference.py:59`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/samples/reference.py#L59) 的 `w_shape = [1, w.shape[0]] + [1] * (f.ndim - 2)`）；
   3. **$(R-1)$-D 权重**（`weights` 为 `[C, 1, ..., 1]`，$R \ge 3$）：前置补 `1` 映射为 $[1, C, 1, \dots, 1]$；
   4. **$R$-D 权重**（`weights` 为 `[1, C, 1, ..., 1]`）：保持不变。
 
 ### 2.3 FP16 / BF16 升精度至 FP32 保护
 
-- **规范要求**：[`reference.py:48-51`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/samples/reference.py#L48-L51) 将 `grads`、`features`、`weights` 统一 `astype(np.float32)` 后执行乘法与条件选择，最后再转回 `out_dtype`。
+- **规范要求**：[`reference.py:48-51`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/samples/reference.py#L48-L51) 将 `grads`、`features`、`weights` 统一 `astype(np.float32)` 后执行乘法与条件选择，最后再转回 `out_dtype`。
 - **硬件强制约束**：经查本地 `cannbot-knowledge` 文档（[`compares.md`](file:///home/bright/win_office/Ascend%20workspace/cannbot-knowledge-master/knowledge/ops/ascendc/apis/simd_api/basic_api/memory_vector_compute/compare_and_select/compares.md#L143-L145)、[`select.md`](file:///home/bright/win_office/Ascend%20workspace/cannbot-knowledge-master/knowledge/ops/ascendc/apis/simd_api/basic_api/memory_vector_compute/compare_and_select/select.md#L187-L188)、[`mul.md`](file:///home/bright/win_office/Ascend%20workspace/cannbot-knowledge-master/knowledge/ops/ascendc/apis/simd_api/basic_api/memory_vector_compute/basic_arithmetic/mul.md#L97-L98)、[`muls.md`](file:///home/bright/win_office/Ascend%20workspace/cannbot-knowledge-master/knowledge/ops/ascendc/apis/simd_api/basic_api/memory_vector_compute/basic_arithmetic/muls.md#L117-L118)），在 **Ascend 910B (Atlas A2, `DAV_2201`)** 上：
   - `Compares`、`Select`、`Mul`、`Muls` **均不支持 `bfloat16_t`**；
   - [`cast.md`](file:///home/bright/win_office/Ascend%20workspace/cannbot-knowledge-master/knowledge/ops/ascendc/apis/simd_api/basic_api/memory_vector_compute/type_conversion/cast.md#L212-L241) 明确支持 `bfloat16_t -> float` (`CAST_NONE`)、`half -> float` (`CAST_NONE`) 及 `float -> half/bfloat16_t` (`CAST_RINT`)。
@@ -265,7 +265,7 @@ Host 侧先计算 `outShape = BroadcastShape(gradsShape, featuresShape)` 与 `we
 
 ### 6.1 `PReluGradUpdateTilingData` 结构体设计
 
-文件：[`p_relu_grad_update_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/op_kernel/p_relu_grad_update_tiling_data.h)
+文件：[`p_relu_grad_update_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/op_kernel/p_relu_grad_update_tiling_data.h)
 
 ```cpp
 #ifndef _PRELUGRADUPDATE_TILING_DATA_H_
@@ -319,7 +319,7 @@ struct PReluGradUpdateTilingData {
 
 ### 6.2 `TilingKey` 设计（修正骨架 `BF16` 混用缺陷）
 
-当前骨架 [`p_relu_grad_update_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/op_kernel/p_relu_grad_update_tiling_key.h) 仅定义 2 个模式并把 `DT_BF16` 错误归入 `half` 模式。改造为 **3 个静态 dtype 模板键**（`routeMode` 走 `switch` 动态分发，避免 `3×4=12` 份 kernel 带来的编译与指令缓存膨胀）：
+当前骨架 [`p_relu_grad_update_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/op_kernel/p_relu_grad_update_tiling_key.h) 仅定义 2 个模式并把 `DT_BF16` 错误归入 `half` 模式。改造为 **3 个静态 dtype 模板键**（`routeMode` 走 `switch` 动态分发，避免 `3×4=12` 份 kernel 带来的编译与指令缓存膨胀）：
 
 | `schMode` (`TilingKey`) | 输入/输出 Dtype | Kernel 模板实例化 | Compute 计算精度 |
 | :---: | :--- | :--- | :--- |
@@ -364,7 +364,7 @@ struct PReluGradUpdateTilingData {
 ### 7.2 Gate 1 待人类主控拍板决策点
 
 1. **决策点 1：`reference.py` 对 `features.ndim < 2` 与 `weights` 维度的校验口径是否同步放宽？**
-   - 现状：[`PReluGradUpdate/code/samples/reference.py:53-56`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PReluGradUpdate/code/samples/reference.py#L53-L56) 限制 `f.ndim >= 2` 且 `w.ndim == 1`，而官方 `aclnnPreluBackward` / `PReluGradFusionPass` 支持 `features` 0D/1D（如 `[7]` + `weights=[1]`）、`weights` 0D/多维 `[1, C, 1, ...]`/`[C, 1, ...]` 及 `grads != features` 广播。
+   - 现状：[`PReluGradUpdate/code/samples/reference.py:53-56`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PReluGradUpdate/code/samples/reference.py#L53-L56) 限制 `f.ndim >= 2` 且 `w.ndim == 1`，而官方 `aclnnPreluBackward` / `PReluGradFusionPass` 支持 `features` 0D/1D（如 `[7]` + `weights=[1]`）、`weights` 0D/多维 `[1, C, 1, ...]`/`[C, 1, ...]` 及 `grads != features` 广播。
    - **建议（推荐）**：Kernel & Host 按完整泛化规格实现（支持 0~8D、`weights` 标量/通道多维、`grads` 广播）；`samples/reference.py` 仅作为 Phase 2 自测对比时按需扩展或另建泛化对比脚本（不破坏原 `case.json` 入口）。请确认。
 2. **决策点 2：`DT_FLOAT16` 是否统一采用 FP32 升精度计算？**
    - 现状：`reference.py` 先将 `fp16`/`bf16` 转为 `float32` 计算再舍入；若直接在 910B3 上用 `half` 原生计算，UB 吞吐翻倍但存在 `f * g` 溢出 `65504` 与精度损失风险。

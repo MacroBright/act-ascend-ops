@@ -39,7 +39,7 @@
 
 ## 三、离线 C++ / Python 双路由仿真验证结果
 
-仿真工程位于 `/tmp/verify_ctc_offline/test_ctc_matrix.py`（编译 `libctc.so` 并逐样本对照 [`CtcLossV2/code/samples/reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/samples/reference.py)）：
+仿真工程位于 `/tmp/verify_ctc_offline/test_ctc_matrix.py`（编译 `libctc.so` 并逐样本对照 [`CtcLossV2/code/samples/reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/samples/reference.py)）：
 
 | 用例 | Shape / 参数特征 | 路由 | `neg_log_likelihood` | `log_alpha` | 状态 |
 | :--- | :--- | :---: | :---: | :---: | :-: |

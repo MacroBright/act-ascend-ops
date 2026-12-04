@@ -9,7 +9,7 @@
 
 ## 一、算子规格与接口契约 (Spec & Interface Contract)
 
-对照工程骨架 [`multilabel_margin_loss_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/op_host/multilabel_margin_loss_def.cpp)、[`multilabel_margin_loss_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/op_host/multilabel_margin_loss_infershape.cpp)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/samples/case.json)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/samples/reference.py)、[`test_aclnn_multilabel_margin_loss.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/examples/test_aclnn_multilabel_margin_loss.cpp) 以及 `ops-nn` 官方规格 [`aclnnMultilabelMarginLoss.md`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/loss/multilabel_margin_loss/docs/aclnnMultilabelMarginLoss.md)：
+对照工程骨架 [`multilabel_margin_loss_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/op_host/multilabel_margin_loss_def.cpp)、[`multilabel_margin_loss_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/op_host/multilabel_margin_loss_infershape.cpp)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/samples/case.json)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/samples/reference.py)、[`test_aclnn_multilabel_margin_loss.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/examples/test_aclnn_multilabel_margin_loss.cpp) 以及 `ops-nn` 官方规格 [`aclnnMultilabelMarginLoss.md`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/loss/multilabel_margin_loss/docs/aclnnMultilabelMarginLoss.md)：
 
 ### 1.1 输入 / 输出 / 属性契约
 
@@ -29,7 +29,7 @@
 
 ### 1.2 现存骨架缺陷分析与 `InferShape` 修正方案
 
-核查 [`multilabel_margin_loss_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/op_host/multilabel_margin_loss_infershape.cpp#L13-L33)、[`multilabel_margin_loss_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/op_host/multilabel_margin_loss_tiling.cpp#L80-L87) 与 [`multilabel_margin_loss.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/op_kernel/multilabel_margin_loss.cpp#L19-L28)，当前骨架存在 **4 处严重阻塞性缺陷**：
+核查 [`multilabel_margin_loss_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/op_host/multilabel_margin_loss_infershape.cpp#L13-L33)、[`multilabel_margin_loss_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/op_host/multilabel_margin_loss_tiling.cpp#L80-L87) 与 [`multilabel_margin_loss.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/op_kernel/multilabel_margin_loss.cpp#L19-L28)，当前骨架存在 **4 处严重阻塞性缺陷**：
 
 1. **Defect 1（`y` 形状推导完全错误）**：骨架 `InferShape` 把 `input_shape[0]`（如 `[4, 6]`）直接赋给 `output_shape[0]` (`y`)，导致 `y` 形状与实际输出（`[1]` 或 `[N]`）完全不符。
 2. **Defect 2（缺乏 `InferDataType` 与入参校验）**：未注册 `InferDataType`；未校验 `x` 的秩必须为 `1` 或 `2`、未校验 `x` 与 `target` 形状兼容性、未读取并校验 `reduction` 属性合法性。
@@ -60,7 +60,7 @@
 
 ### 2.1 与 PyTorch / `aclnn` 文档的实质差异核对（以 `reference.py` 为准）
 
-逐行核对 [`samples/reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/samples/reference.py#L3-L93)，910B 内置 `ops_legacy` 判题标杆与 PyTorch/`ops-nn` 文档存在 **两处决定性语义差异**，工程实现必须严格对齐 `reference.py`：
+逐行核对 [`samples/reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/samples/reference.py#L3-L93)，910B 内置 `ops_legacy` 判题标杆与 PyTorch/`ops-nn` 文档存在 **两处决定性语义差异**，工程实现必须严格对齐 `reference.py`：
 
 1. **`is_target` 输出为“出现次数计数”而非 0/1 掩码**：
    - 对每个样本 $n \in [0, N)$，从 $k = 0$ 起顺序扫描 `target[n, k]`（$0 \le k < K$）：
@@ -262,7 +262,7 @@ $$\text{ubBudget} = \text{ubSize} - \text{RESERVED\_UB} \quad (\text{910B3 上�
 
 ## 六、`TilingData`、`TilingKey` 设计与 CANNJudge 7 文件改造清单
 
-### 6.1 `TilingKey` 设计（[`multilabel_margin_loss_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/op_kernel/multilabel_margin_loss_tiling_key.h)）
+### 6.1 `TilingKey` 设计（[`multilabel_margin_loss_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/op_kernel/multilabel_margin_loss_tiling_key.h)）
 
 修复当前骨架将 `BF16` 错派至 `half` 的 Bug，按 `x` 的真实浮点类型划分为 **3 路模板实例**（若 Gate 1 拍板扩展 `target` 支持 `int64_t`，则扩展为 `3 x 2 = 6` 路）：
 
@@ -272,7 +272,7 @@ $$\text{ubBudget} = \text{ubSize} - \text{RESERVED\_UB} \quad (\text{910B3 上�
 | **`MULTILABEL_MARGIN_LOSS_TPL_FP16 = 1`** | `half` | `int32_t` | `ge::DT_FLOAT16` + `ge::DT_INT32` |
 | **`MULTILABEL_MARGIN_LOSS_TPL_BF16 = 2`** | `bfloat16_t` | `int32_t` | `ge::DT_BF16` + `ge::DT_INT32` |
 
-### 6.2 `MultilabelMarginLossTilingData` 字段设计（[`multilabel_margin_loss_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/op_kernel/multilabel_margin_loss_tiling_data.h)）
+### 6.2 `MultilabelMarginLossTilingData` 字段设计（[`multilabel_margin_loss_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/op_kernel/multilabel_margin_loss_tiling_data.h)）
 
 全部字段采用 `uint32_t` / `int32_t` 4 字节对齐无隐式空洞布局（共 `14 * 4 = 56` 字节）：
 
@@ -356,7 +356,7 @@ struct MultilabelMarginLossTilingData {
 请审核并拍板以下 4 个设计关键分支，确认后即可进入 `[Stage: Impl]` 编码落地：
 
 1. **决策点 1：`InferShape` 中 `y` 在 `reduction = mean / sum` 及 `none`+1D 时的输出形状**
-   - **方案 A（推荐）**：设为 **`{1}`**（1 元素 1D 张量）。理由：当前工程 [`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/samples/case.json#L63-L65)、[`reference.py:84-89`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/samples/reference.py#L84-L89)（明确标注判题机校验 `{1}`）以及 [`test_aclnn_multilabel_margin_loss.cpp:15`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/examples/test_aclnn_multilabel_margin_loss.cpp#L15) 均使用 `{1}`。
+   - **方案 A（推荐）**：设为 **`{1}`**（1 元素 1D 张量）。理由：当前工程 [`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/samples/case.json#L63-L65)、[`reference.py:84-89`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/samples/reference.py#L84-L89)（明确标注判题机校验 `{1}`）以及 [`test_aclnn_multilabel_margin_loss.cpp:15`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/examples/test_aclnn_multilabel_margin_loss.cpp#L15) 均使用 `{1}`。
    - **方案 B**：设为 **`{}`**（0D 标量）。理由：对齐 PyTorch 与 `ops-nn` 上游 `InferShape`，但存在与判题机 `Expect np.ndarray of dtype[shape]` 校验冲突的风险。
 
 2. **决策点 2：`target` 输入是否扩展支持 `DT_INT64`**

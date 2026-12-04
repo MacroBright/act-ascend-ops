@@ -9,7 +9,7 @@
 
 ## 一、算子规格与接口契约 (Spec & Interface Contract)
 
-对照赛题工程骨架 [`quant_update_scatter_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_def.cpp)、[`test_aclnn_quant_update_scatter.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/examples/test_aclnn_quant_update_scatter.cpp)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/samples/case.json)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/samples/reference.py) 以及官方开源库 [`ops-nn/index/quant_update_scatter`](file:///home/bright/win_office/Ascend%20workspace/ascend算子库/ops-nn-master/index/quant_update_scatter/docs/aclnnInplaceQuantScatter.md)：
+对照赛题工程骨架 [`quant_update_scatter_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_def.cpp)、[`test_aclnn_quant_update_scatter.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/examples/test_aclnn_quant_update_scatter.cpp)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/samples/case.json)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/samples/reference.py) 以及官方开源库 [`ops-nn/index/quant_update_scatter`](file:///home/bright/win_office/Ascend%20workspace/ascend算子库/ops-nn-master/index/quant_update_scatter/docs/aclnnInplaceQuantScatter.md)：
 
 ### 1.1 输入 / 输出与原地 vs 异地语义差异（关键发现）
 
@@ -23,7 +23,7 @@
 | Output 0 | `var_out` | 输出 | `REQUIRED` | `FORMAT_ND`, `AutoContiguous()` | 更新后的输出张量（`DT_INT8`），形状与 `var` 完全一致 |
 
 > **关键差异（赛题骨架 vs 官方 `aclnnInplaceQuantScatter`）**：  
-> 官方 `ops-nn` 中 `Output("var")` 为原地 `selfRef`；但赛题骨架 [`quant_update_scatter_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_def.cpp#L42-L47) 与 [`test_aclnn_quant_update_scatter.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/examples/test_aclnn_quant_update_scatter.cpp#L13-L18) 显式将输出定义为独立张量 `var_out`（未从 `var` 预拷贝，`var_out` 初始为未初始化设备内存）。  
+> 官方 `ops-nn` 中 `Output("var")` 为原地 `selfRef`；但赛题骨架 [`quant_update_scatter_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_def.cpp#L42-L47) 与 [`test_aclnn_quant_update_scatter.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/examples/test_aclnn_quant_update_scatter.cpp#L13-L18) 显式将输出定义为独立张量 `var_out`（未从 `var` 预拷贝，`var_out` 初始为未初始化设备内存）。  
 > **设计约束**：Kernel 入口同时兼容 `var != var_out`（异地输出）与 `var == var_out`（原地别名）：当 `var != var_out` 时，Kernel 必须在散射前完成 `var -> var_out` 全量拷贝（或按覆盖策略保证未命中区域从 `var` 写入 `var_out`），否则未更新行（如 `case.json` 中 `var=[1,2,32]`, `indices=[0]` 时的第 1 行）将残留脏数据！
 
 ### 1.2 属性契约与骨架缺陷修正
@@ -35,7 +35,7 @@
 | `quant_axis` | `Int` | `OPTIONAL` | `1`（⚠️ **骨架有误**） | `-1`（等价 `ndim - 1`） | 仅支持末轴 `-1` 或 `ndim - 1`；建议在 `def.cpp` 中将默认值修正为 `-1`（见 Gate 1 #1） |
 | `reciprocal_scale` | `Bool` | `OPTIONAL` | `false` (`0`) | `false` | `false`: `updates / scales`；`true`: `updates * scales` |
 
-> **ABI 保持红线**：官方 2026 版 `ops-nn` 多了一个可选属性 `round_mode`，但赛题骨架 [`quant_update_scatter_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_def.cpp#L48-L58) 与 [`test_aclnn_quant_update_scatter.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/examples/test_aclnn_quant_update_scatter.cpp#L25-L37) 的 `aclnnQuantUpdateScatterGetWorkspaceSize` 仅传 **4 个属性**。**严禁**新增 `round_mode` 属性，以免破坏 `aclnn` C 接口签名 ABI！
+> **ABI 保持红线**：官方 2026 版 `ops-nn` 多了一个可选属性 `round_mode`，但赛题骨架 [`quant_update_scatter_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_def.cpp#L48-L58) 与 [`test_aclnn_quant_update_scatter.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/examples/test_aclnn_quant_update_scatter.cpp#L25-L37) 的 `aclnnQuantUpdateScatterGetWorkspaceSize` 仅传 **4 个属性**。**严禁**新增 `round_mode` 属性，以免破坏 `aclnn` C 接口签名 ABI！
 
 ### 1.3 支持的数据类型组合（骨架缺失交叉组合，必须补齐）
 
@@ -56,7 +56,7 @@
 
 ### 1.4 `InferShape` 校验与推导逻辑修正
 
-骨架 [`quant_update_scatter_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_infershape.cpp) 目前仅有占位逻辑。修正后的 `InferShapeQuantUpdateScatter` 必须完成：
+骨架 [`quant_update_scatter_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_infershape.cpp) 目前仅有占位逻辑。修正后的 `InferShapeQuantUpdateScatter` 必须完成：
 1. **空指针与 `UnknownRank` 保护**：校验 `var_shape`、`indices_shape`、`updates_shape`、`quant_scales_shape` 与 `output_shape` 非空；若 `IsUnknownRank(*var_shape)`，调用 `Ops::Base::SetUnknownRank(*output_shape)` 并返回 `GRAPH_SUCCESS`。
 2. **静态可知维数（Rank）校验**：
    - 若 `var` 已知秩 $R$，校验 $3 \le R \le 8$；
@@ -69,7 +69,7 @@
 
 ## 二、数学语义与边界条件 (Mathematical Semantics & Edge Cases)
 
-逐行核对 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/samples/reference.py) 与官方 [`golden.py`](file:///home/bright/win_office/Ascend%20workspace/ascend算子库/ops-nn-master/index/quant_update_scatter/tests/assets/golden.py) 的全部计算与索引逻辑：
+逐行核对 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/samples/reference.py) 与官方 [`golden.py`](file:///home/bright/win_office/Ascend%20workspace/ascend算子库/ops-nn-master/index/quant_update_scatter/tests/assets/golden.py) 的全部计算与索引逻辑：
 
 ### 2.1 量化数学公式与精度对齐链
 
@@ -327,13 +327,13 @@ struct QuantUpdateScatterTilingData {
 
 | # | 文件路径（相对 `QuantUpdateScatter/code/`） | 改造核心内容 |
 | :---: | :--- | :--- |
-| 1 | [`op_host/quant_update_scatter_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_def.cpp) | 将 2 组 dtype 配对扩展为完整 **4 组**（覆盖 `{INT32, INT64}` × `{FP16+FP32+INT32, BF16+BF16+BF16}`）；确认 `axis` / `quant_axis` 默认值（`-2` / `-1`，待 Gate 1 确认）；保持 4 属性 ABI 不变。 |
-| 2 | [`op_host/quant_update_scatter_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_infershape.cpp) | 补全空指针、`UnknownRank`、秩范围（`3..8`）与 `indices` 秩校验，输出 `var_out` 形状继承 `var`。 |
-| 3 | [`op_host/quant_update_scatter_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_tiling.cpp) | 实现完整参数校验（dtype 组合、`reduce=="update"`、`1 <= absAxis <= ndim-2`、`absQuantAxis == ndim-1`、`quant_scales` 元素数 `== L`、shape 兼容性）；`MergeDims` 4D 合并；运行时 `GetCoreNumAiv()` & `GetCoreMemSize(UB)` 扣除 16KB；4 路路由决策与 `MIN_BYTES_PER_CORE = 16KB` / `4095` 钳制；生成 `TilingKey` 与 `SetBlockDim(usedCores)`。 |
-| 4 | [`op_kernel/quant_update_scatter_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_kernel/quant_update_scatter_tiling_data.h) | 替换为 §6.1 定义的 `QuantUpdateScatterTilingData` 结构体。 |
-| 5 | [`op_kernel/quant_update_scatter_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_kernel/quant_update_scatter_tiling_key.h) | 更新 `ASCENDC_TPL_ARGS_DECL` / `ASCENDC_TPL_SEL` 为 `dtypeMode(0..3) × indicesMode(0..1) × divMode(0..1)`。 |
-| 6 | [`op_kernel/quant_update_scatter.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_kernel/quant_update_scatter.cpp) | 解析 3 个模板参数（`dtypeMode, indicesMode, divMode`），映射到具体 `UpdatesType / ScalesType / ZpType / IndicesType / DivMode` 并实例化 `QuantUpdateScatter`。 |
-| 7 | [`op_kernel/quant_update_scatter.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/op_kernel/quant_update_scatter.h) | 实现 Phase A (`CopyVarToOut` + `SyncAll<true>()` when `var != var_out`) 与 Phase B `switch (routeMode)`：`ProcessBsLittleQuant`、`ProcessRowLittleQuant`、`ProcessLargeQuant2D`；含 FP32 `[-128, 127]` Clamp + `CAST_RINT` + `SetDeqScale` 量化链、`DataCopy` 32B 快路径与 `DataCopyPad` 保护；严禁 `TQueBind` 与 `PIPE_ALL`。 |
+| 1 | [`op_host/quant_update_scatter_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_def.cpp) | 将 2 组 dtype 配对扩展为完整 **4 组**（覆盖 `{INT32, INT64}` × `{FP16+FP32+INT32, BF16+BF16+BF16}`）；确认 `axis` / `quant_axis` 默认值（`-2` / `-1`，待 Gate 1 确认）；保持 4 属性 ABI 不变。 |
+| 2 | [`op_host/quant_update_scatter_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_infershape.cpp) | 补全空指针、`UnknownRank`、秩范围（`3..8`）与 `indices` 秩校验，输出 `var_out` 形状继承 `var`。 |
+| 3 | [`op_host/quant_update_scatter_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_host/quant_update_scatter_tiling.cpp) | 实现完整参数校验（dtype 组合、`reduce=="update"`、`1 <= absAxis <= ndim-2`、`absQuantAxis == ndim-1`、`quant_scales` 元素数 `== L`、shape 兼容性）；`MergeDims` 4D 合并；运行时 `GetCoreNumAiv()` & `GetCoreMemSize(UB)` 扣除 16KB；4 路路由决策与 `MIN_BYTES_PER_CORE = 16KB` / `4095` 钳制；生成 `TilingKey` 与 `SetBlockDim(usedCores)`。 |
+| 4 | [`op_kernel/quant_update_scatter_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_kernel/quant_update_scatter_tiling_data.h) | 替换为 §6.1 定义的 `QuantUpdateScatterTilingData` 结构体。 |
+| 5 | [`op_kernel/quant_update_scatter_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_kernel/quant_update_scatter_tiling_key.h) | 更新 `ASCENDC_TPL_ARGS_DECL` / `ASCENDC_TPL_SEL` 为 `dtypeMode(0..3) × indicesMode(0..1) × divMode(0..1)`。 |
+| 6 | [`op_kernel/quant_update_scatter.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_kernel/quant_update_scatter.cpp) | 解析 3 个模板参数（`dtypeMode, indicesMode, divMode`），映射到具体 `UpdatesType / ScalesType / ZpType / IndicesType / DivMode` 并实例化 `QuantUpdateScatter`。 |
+| 7 | [`op_kernel/quant_update_scatter.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/op_kernel/quant_update_scatter.h) | 实现 Phase A (`CopyVarToOut` + `SyncAll<true>()` when `var != var_out`) 与 Phase B `switch (routeMode)`：`ProcessBsLittleQuant`、`ProcessRowLittleQuant`、`ProcessLargeQuant2D`；含 FP32 `[-128, 127]` Clamp + `CAST_RINT` + `SetDeqScale` 量化链、`DataCopy` 32B 快路径与 `DataCopyPad` 保护；严禁 `TQueBind` 与 `PIPE_ALL`。 |
 
 > **工程联调注记**：Phase 2 修改 `TilingData` / `TilingKey` 时，需同步更新 `tests/ut/op_host/test_quant_update_scatter_tiling.cpp` 与 `tests/ut/op_kernel/test_quant_update_scatter.cpp` 中的 UT Fixture 期望值。
 
@@ -356,7 +356,7 @@ struct QuantUpdateScatterTilingData {
 | T09 | 空张量专项：`var=(0,4,32)` 与 `var=(2,4,32), updates=(0,4,32), indices=(0,)` | `(i32, f16, f32, i32)` | `(-2, false)` | `ROUTE_COPY_ONLY`：0 元素安全退出 & 空更新全量保留 `var` |
 | T10 | 大 Shape 性能压测：`(64,8,2048,128), (64,), (64,8,512,128)` | `(i32, f16, f32, i32)` | `(-2, false)` | 910B3 `msprof op` 带宽基准采集 |
 
-> **精度验收口径**：按 [`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/QuantUpdateScatter/code/samples/case.json#L204-L206) 与 `ops-nn` ST 标准，输出 `int8` 原则上按 `atol = 0, rtol = 0`（精确比对）；对于 `bf16`/`fp16` 在极近半整数 `.5` 处的浮点除法微差，先以 `reference.py`（注意 `reference.py:44` 用了 `float64` 而硬件及注释称 `fp32`）核验是否存在 1 ULP 差异。
+> **精度验收口径**：按 [`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/QuantUpdateScatter/code/samples/case.json#L204-L206) 与 `ops-nn` ST 标准，输出 `int8` 原则上按 `atol = 0, rtol = 0`（精确比对）；对于 `bf16`/`fp16` 在极近半整数 `.5` 处的浮点除法微差，先以 `reference.py`（注意 `reference.py:44` 用了 `float64` 而硬件及注释称 `fp32`）核验是否存在 1 ULP 差异。
 
 ---
 

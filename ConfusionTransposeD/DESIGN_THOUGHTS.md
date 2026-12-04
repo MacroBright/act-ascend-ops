@@ -9,7 +9,7 @@
 
 ## 一、算子规格与接口契约 (Spec Analysis)
 
-根据工程骨架 [`confusion_transpose_d_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/ConfusionTransposeD/code/op_host/confusion_transpose_d_def.cpp)：
+根据工程骨架 [`confusion_transpose_d_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/ConfusionTransposeD/code/op_host/confusion_transpose_d_def.cpp)：
 
 ### 1.1 接口定义
 - **输入张量**：`x`（`REQUIRED`，`FORMAT_ND`，`AutoContiguous()`），在进入 Kernel 前由框架保证在 Global Memory (GM) 上为连续的行优先（Row-Major）排布。
@@ -200,7 +200,7 @@ $$\text{ubBudget} = \text{ubSize} - 16384 \quad (\text{910B3 上为 } 180,224\te
 ## 六、CANNJudge 7 文件数据结构与改造计划 (7-File Implementation Plan)
 
 ### 6.1 `ConfusionTransposeDTilingData` 字段设计
-文件：[`confusion_transpose_d_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/ConfusionTransposeD/code/op_kernel/confusion_transpose_d_tiling_data.h)
+文件：[`confusion_transpose_d_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/ConfusionTransposeD/code/op_kernel/confusion_transpose_d_tiling_data.h)
 
 ```cpp
 #ifndef _CONFUSIONTRANSPOSED_TILING_DATA_H_
@@ -249,9 +249,9 @@ struct ConfusionTransposeDTilingData {
 ```
 
 ### 6.2 `TilingKey` 模板分发设计
-文件：[`confusion_transpose_d_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/ConfusionTransposeD/code/op_kernel/confusion_transpose_d_tiling_key.h)
+文件：[`confusion_transpose_d_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/ConfusionTransposeD/code/op_kernel/confusion_transpose_d_tiling_key.h)
 - 定义 4 个 `schMode`：`0 (1B)`、`1 (2B)`、`2 (4B)`、`3 (8B)`，使用 `ASCENDC_TPL_ARGS_DECL` / `ASCENDC_TPL_SEL` 注册。
-- Kernel 入口 [`confusion_transpose_d.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/ConfusionTransposeD/code/op_kernel/confusion_transpose_d.cpp) 根据 `schMode` 分别实例化 `ConfusionTransposeD<uint8_t>`、`ConfusionTransposeD<uint16_t>`、`ConfusionTransposeD<uint32_t>`、`ConfusionTransposeD<uint64_t>`。
+- Kernel 入口 [`confusion_transpose_d.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/ConfusionTransposeD/code/op_kernel/confusion_transpose_d.cpp) 根据 `schMode` 分别实例化 `ConfusionTransposeD<uint8_t>`、`ConfusionTransposeD<uint16_t>`、`ConfusionTransposeD<uint32_t>`、`ConfusionTransposeD<uint64_t>`。
 
 ### 6.3 7 文件精确改造清单
 

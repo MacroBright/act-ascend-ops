@@ -9,7 +9,7 @@
 
 ## 一、算子规格与接口契约 (Spec & Interface Contract)
 
-对照当前工程骨架 [`layer_norm_v3_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_host/layer_norm_v3_def.cpp)、[`samples/case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/samples/case.json)、[`samples/reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/samples/reference.py) 及 CANN `ops-nn` 官方规格 [`ops-nn/norm/layer_norm_v3`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/norm/layer_norm_v3/README.md)：
+对照当前工程骨架 [`layer_norm_v3_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_host/layer_norm_v3_def.cpp)、[`samples/case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/samples/case.json)、[`samples/reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/samples/reference.py) 及 CANN `ops-nn` 官方规格 [`ops-nn/norm/layer_norm_v3`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/norm/layer_norm_v3/README.md)：
 
 ### 1.1 输入 / 输出 / 属性契约
 
@@ -28,11 +28,11 @@
 
 > **关键对齐发现（待 Gate 1 拍板）**：
 > 1. 工程骨架 `layer_norm_v3_def.cpp` 中 6 个 Tensor 各自声明了 3 元组 `{DT_FLOAT, DT_FLOAT16, DT_BF16}`（即仅允许 `x/gamma/beta/y/mean/rstd` 同类型），与 `samples/reference.py:58`（返回 `mean.astype(x_np.dtype), rstd.astype(x_np.dtype)`）一致；但官方 `ops-nn` 额外支持混合精度组合（`x/y` 为 FP16/BF16，`gamma/beta/mean/rstd` 为 FP32）。
-> 2. 当前骨架生成的 `aclnnLayerNormV3GetWorkspaceSize` 签名（见 [`test_aclnn_layer_norm_v3.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/examples/test_aclnn_layer_norm_v3.cpp#L24-L35)）顺序为 `(x, gamma, beta, begin_norm_axis, begin_params_axis, epsilon, y, mean, rstd, &workspaceSize, &executor)`。在 `def.cpp` 中追加第 4、5 列混合精度组合**不改变** `aclnn` C API 签名，且向后兼容前 3 列同 dtype 组合。
+> 2. 当前骨架生成的 `aclnnLayerNormV3GetWorkspaceSize` 签名（见 [`test_aclnn_layer_norm_v3.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/examples/test_aclnn_layer_norm_v3.cpp#L24-L35)）顺序为 `(x, gamma, beta, begin_norm_axis, begin_params_axis, epsilon, y, mean, rstd, &workspaceSize, &executor)`。在 `def.cpp` 中追加第 4、5 列混合精度组合**不改变** `aclnn` C API 签名，且向后兼容前 3 列同 dtype 组合。
 
 ### 1.2 现存骨架 `InferShape` 缺陷分析与修正方案
 
-当前 [`layer_norm_v3_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_host/layer_norm_v3_infershape.cpp#L13-L33) 存在 **3 处严重模板占位 Bug**：
+当前 [`layer_norm_v3_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_host/layer_norm_v3_infershape.cpp#L13-L33) 存在 **3 处严重模板占位 Bug**：
 1. **Bug 1（`mean`/`rstd` 形状推导完全错误）**：骨架循环 `for (i = 0..2)` 把输入 `i` 的形状直接赋给输出 `i`，导致 `mean` 和 `rstd` 被错误推导出 `gamma`、`beta` 的形状（如 `[6, 8]`），而非 `[4, 1, 1]`！
 2. **Bug 2（`OPTIONAL` 输出空指针误判失败）**：`mean`（Output 1）和 `rstd`（Output 2）在 `def.cpp` 中为 `OPTIONAL`，调用方未传入时 `context->GetOutputShape(1/2)` 可能为 `nullptr`，骨架直接返回 `GRAPH_FAILED`。
 3. **Bug 3（缺少属性与形状兼容性校验）**：未读取并校验 `begin_norm_axis`（含负轴正规化），也未校验 `gamma`/`beta` 与 `x` 从 `begin_params_axis` 起后缀维的一致性。
@@ -70,7 +70,7 @@ $$d_{norm} \in [0, R-1], \qquad d_{param} \in [0, R-1]$$
 | **`PARAMS_SUPERSET` (2)** | $d_{norm} > d_{param}$ | 二维矩阵 `[B, H]`，其中 $B = \prod_{i=d_{param}}^{d_{norm}-1} S_i$, $A = O / B$ | 沿最外层 $A$ 广播；第 $o$ 行取 `gamma[(o % B) * H + 0..H-1]`（即每 $B$ 行循环复用） |
 
 > **⚠️ 工程预警（`samples/reference.py` 边界缺陷）**：  
-> 检查 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/samples/reference.py#L51-L56) 发现：当传入 `gamma` 维度少于 `len(norm_axes)` 时，其使用 `np.expand_dims(gamma_np, axis=-1)` 补尾维。在标准 `d_param > d_norm` 且 `gamma.shape == x.shape[d_param:]`（例如 `x=[4,6,8], d_norm=1, d_param=2, gamma=[8]`）的场景下，`gamma_np.ndim (1) < len(norm_axes) (2)` 会把 `[8]` 错误扩成 `[8, 1]` 导致 NumPy broadcast 报错！而在 `d_param <= d_norm` 时，`gamma` 秩始终 $\ge \text{len}(norm\_axes)$，不会进入该分支。因此在 Phase 2 编写泛化测试标杆时，对 `d_param > d_norm` 必须按标准 NumPy/PyTorch 右对齐广播（`gamma.shape == x.shape[d_param:]`），不要触发该缺陷分支。
+> 检查 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/samples/reference.py#L51-L56) 发现：当传入 `gamma` 维度少于 `len(norm_axes)` 时，其使用 `np.expand_dims(gamma_np, axis=-1)` 补尾维。在标准 `d_param > d_norm` 且 `gamma.shape == x.shape[d_param:]`（例如 `x=[4,6,8], d_norm=1, d_param=2, gamma=[8]`）的场景下，`gamma_np.ndim (1) < len(norm_axes) (2)` 会把 `[8]` 错误扩成 `[8, 1]` 导致 NumPy broadcast 报错！而在 `d_param <= d_norm` 时，`gamma` 秩始终 $\ge \text{len}(norm\_axes)$，不会进入该分支。因此在 Phase 2 编写泛化测试标杆时，对 `d_param > d_norm` 必须按标准 NumPy/PyTorch 右对齐广播（`gamma.shape == x.shape[d_param:]`），不要触发该缺陷分支。
 
 ### 2.2 归一化公式与方差算法数值稳定性对比
 
@@ -271,7 +271,7 @@ $$\text{ubBudget} = \text{ubSize} - 16384 \quad (\text{910B3 上为 } 180,224\te
 
 ### 6.1 `LayerNormV3TilingData` 结构体设计
 
-文件：[`layer_norm_v3_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_data.h)（纯 POD，4B/8B 自然对齐，无指针）：
+文件：[`layer_norm_v3_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_data.h)（纯 POD，4B/8B 自然对齐，无指针）：
 
 ```cpp
 #ifndef _LAYERNORMV3_TILING_DATA_H_
@@ -335,7 +335,7 @@ struct LayerNormV3TilingData {
 
 ### 6.2 `TilingKey` 模板分发设计
 
-文件：[`layer_norm_v3_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_key.h)
+文件：[`layer_norm_v3_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/LayerNormV3/code/op_kernel/layer_norm_v3_tiling_key.h)
 
 采用 **dtype 组合分发到 `TilingKey`、`routeMode` 内联 `switch` 分发** 的策略，将编译实例化控制在 3~5 个模板内，避免模板组合爆炸：
 

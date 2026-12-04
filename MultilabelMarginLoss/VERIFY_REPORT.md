@@ -37,7 +37,7 @@
 
 ## 三、离线 C++ / Python 仿真验证结果
 
-仿真工程位于 `/tmp/verify_mml_offline/test_mml_matrix.py`（编译 `libmml.so` 并逐用例对照 [`MultilabelMarginLoss/code/samples/reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/MultilabelMarginLoss/code/samples/reference.py)）：
+仿真工程位于 `/tmp/verify_mml_offline/test_mml_matrix.py`（编译 `libmml.so` 并逐用例对照 [`MultilabelMarginLoss/code/samples/reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/MultilabelMarginLoss/code/samples/reference.py)）：
 
 | 用例 | Shape `(N, C)` | `reduction` | 命中路由 | 启用核数 | `is_target` | `y` 最大误差 | 状态 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :-: |

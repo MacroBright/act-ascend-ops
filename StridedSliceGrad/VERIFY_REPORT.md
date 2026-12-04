@@ -10,17 +10,17 @@
 
 ## 一、7 核心文件逐项审计矩阵
 
-对照 [`StridedSliceGrad/DESIGN_THOUGHTS.md`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/DESIGN_THOUGHTS.md) 与 910B3 非协商工程红线，逐文件核验如下：
+对照 [`StridedSliceGrad/DESIGN_THOUGHTS.md`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/DESIGN_THOUGHTS.md) 与 910B3 非协商工程红线，逐文件核验如下：
 
 | # | 文件 | 核验要点 | 结果 |
 | :---: | :--- | :--- | :---: |
-| 1 | [`op_host/strided_slice_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_def.cpp) | 未添加 `ValueDepend`（保护 `test_aclnn_strided_slice_grad.cpp` 的 `const aclTensor*` ABI）；补齐 `{DT_INT32, DT_INT64} × 15` 种 `dy`/`y` dtype（30 组）；5 个可选 mask 属性；`ascend910b` 配置 | PASS |
-| 2 | [`op_host/strided_slice_grad_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_infershape.cpp) | 注册 `.InputsDataDependency({0})`；Const `shape` 分支读取张量元素值并校验非负（支持 0D 标量）；动态图分支处理 `UnknownRank`、0 维、全 mask 为 0 时保留 `dy` 尾维 | PASS |
-| 3 | [`op_host/strided_slice_grad_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_tiling.cpp) | 运行时查 `GetCoreNumAiv()` 与 `GetCoreMemSize(UB)`（扣 16 KiB 保留区）；支持 Host-Const 5-Mask 规范化/轴折叠直通与 Device-GM 参数兜底双模式；空输出/空切片早退；`MIN_BYTES_PER_CORE = 16KB`；4 位宽 `TilingKey` (`0..3`)；Route 2 基于 `CalcRowAlign32` 限制 `usedCores` | PASS |
-| 4 | [`op_kernel/strided_slice_grad_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad_tiling_data.h) | 424B 标准布局平坦 POD，自然 8B 对齐，本地 `g++ -std=c++17 -Wall -Wextra -Werror -Wpadded` 确认 0 隐式 padding | PASS |
-| 5 | [`op_kernel/strided_slice_grad_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad_tiling_key.h) | 2-bit `schMode` (`0, 1, 2, 3`) 按 1B/2B/4B/8B 模板分发 | PASS |
-| 6 | [`op_kernel/strided_slice_grad.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad.cpp) | 保持 8 参数入口 `(shape, begin, end, strides, dy, y, workspace, tiling)`，绑定 `uint8_t`/`uint16_t`/`uint32_t`/`uint64_t` | PASS |
-| 7 | [`op_kernel/strided_slice_grad.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad.h) | Device-GM 参数安全搬入 `paramBuf_`（512B）+ 与 Host 同构 5-Mask 规范化/轴折叠；5 路无 `SyncAll` 真实分发（`EmptyClear` / `ContiguousCopy` / `LastDimContiguous` / `StridedUbScatter` / `SparseClearScatter`）；2B/4B 原生 `Gather`、8B 拆 `2×uint32_t` `Gather`、1B UB 零基底标量散射；全部 `AllocEventID`/`ReleaseEventID` 严格配对 | PASS |
+| 1 | [`op_host/strided_slice_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_def.cpp) | 未添加 `ValueDepend`（保护 `test_aclnn_strided_slice_grad.cpp` 的 `const aclTensor*` ABI）；补齐 `{DT_INT32, DT_INT64} × 15` 种 `dy`/`y` dtype（30 组）；5 个可选 mask 属性；`ascend910b` 配置 | PASS |
+| 2 | [`op_host/strided_slice_grad_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_infershape.cpp) | 注册 `.InputsDataDependency({0})`；Const `shape` 分支读取张量元素值并校验非负（支持 0D 标量）；动态图分支处理 `UnknownRank`、0 维、全 mask 为 0 时保留 `dy` 尾维 | PASS |
+| 3 | [`op_host/strided_slice_grad_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_tiling.cpp) | 运行时查 `GetCoreNumAiv()` 与 `GetCoreMemSize(UB)`（扣 16 KiB 保留区）；支持 Host-Const 5-Mask 规范化/轴折叠直通与 Device-GM 参数兜底双模式；空输出/空切片早退；`MIN_BYTES_PER_CORE = 16KB`；4 位宽 `TilingKey` (`0..3`)；Route 2 基于 `CalcRowAlign32` 限制 `usedCores` | PASS |
+| 4 | [`op_kernel/strided_slice_grad_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad_tiling_data.h) | 424B 标准布局平坦 POD，自然 8B 对齐，本地 `g++ -std=c++17 -Wall -Wextra -Werror -Wpadded` 确认 0 隐式 padding | PASS |
+| 5 | [`op_kernel/strided_slice_grad_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad_tiling_key.h) | 2-bit `schMode` (`0, 1, 2, 3`) 按 1B/2B/4B/8B 模板分发 | PASS |
+| 6 | [`op_kernel/strided_slice_grad.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad.cpp) | 保持 8 参数入口 `(shape, begin, end, strides, dy, y, workspace, tiling)`，绑定 `uint8_t`/`uint16_t`/`uint32_t`/`uint64_t` | PASS |
+| 7 | [`op_kernel/strided_slice_grad.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad.h) | Device-GM 参数安全搬入 `paramBuf_`（512B）+ 与 Host 同构 5-Mask 规范化/轴折叠；5 路无 `SyncAll` 真实分发（`EmptyClear` / `ContiguousCopy` / `LastDimContiguous` / `StridedUbScatter` / `SparseClearScatter`）；2B/4B 原生 `Gather`、8B 拆 `2×uint32_t` `Gather`、1B UB 零基底标量散射；全部 `AllocEventID`/`ReleaseEventID` 严格配对 | PASS |
 
 ---
 
@@ -139,7 +139,7 @@
 ## 七、Phase 5 编译超时优化与 `DataTypeForBinQuery` 910B3 复测
 
 - **问题**：`138` 组独立 dtype 组合生成 `138` 个 `.o` 二进制，触发评测机 600s 编译超时。
-- **修复**：在 [`strided_slice_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_def.cpp) 引入 CANN 8.x/9.0.0 标准 `.DataTypeForBinQuery(...)` 接口，对外完整注册 `15` 种 `dy`/`y` 类型 × `16` 组 `{INT32, INT64}^4`（共 **240 组**），二进制查询映射至 4 路基准类型（`INT32` 索引 × `{INT8, FLOAT16, FLOAT, INT64}`），将编译产物从 `138` 个 `.o` 折叠为 **4 个 `.o`**。
+- **修复**：在 [`strided_slice_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_def.cpp) 引入 CANN 8.x/9.0.0 标准 `.DataTypeForBinQuery(...)` 接口，对外完整注册 `15` 种 `dy`/`y` 类型 × `16` 组 `{INT32, INT64}^4`（共 **240 组**），二进制查询映射至 4 路基准类型（`INT32` 索引 × `{INT8, FLOAT16, FLOAT, INT64}`），将编译产物从 `138` 个 `.o` 折叠为 **4 个 `.o`**。
 - **910B3 实测结果**：
   - 全量 `sync + cmake + host + 4×kernel.o + .run + examples` 总耗时 **31.4s**（从 231s 压缩 **7.4x**）；
   - 全部 4 个 `.o` 静态 ELF 校验：`.data=0x08`、`.bl_uninit=0x18`、零 `.bss`、零用户可变 device global；

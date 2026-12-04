@@ -7,13 +7,17 @@
 
 | 算子 | 算子类型 | 当前最高官网得分 | 官网状态 | 对应版本 / 备注 | 当前认领人 | 当前最优版本核心优化摘要 |
 | :--- | :--- | :---: | :---: | :--- | :---: | :--- |
-| `ConcatD` | 搬运 / 视图 | **53.45** *(R3)* | AC | R4 本地已就绪（待提交冲榜） | 空闲 | R3: `TBuf` Ping-Pong + 328B Tiling 瘦身；R4: 双 `tilingKey` + 去栈清零/除法 + 真 1-ahead（`16MB_d1=1.70 TB/s`） |
+| `ConcatD` | 搬运 / 视图 | **53.99** *(PUB)* | AC | R4 本地已就绪（待提交冲榜） | 空闲 | R3: `TBuf` Ping-Pong + 328B Tiling 瘦身；R4: 双 `tilingKey` + 去栈清零/除法 + 真 1-ahead（`16MB_d1=1.70 TB/s`） |
 | `PadV3Grad` | 搬运 / 反向 | **40.50** *(V3-C)* | AC | R0 `17.28` -> R7.1 `32.67` -> R11.1 `33.79` -> V2-C `39.98` -> V3-C `40.50` (Rank 113, 2026/12/03) | 空闲 | V3-C (30-Key 专核): `TransDataTo5HD` (`MiniHW`/`Mini3D`/`LargeHSmallW`+1D Gather) + `WPadOnly` + `UltraTiny` + 200B Tiling（本地 25 全集 `18.15us`；按 ROI 暂存轮转） |
-| `StridedSliceGrad` | 搬运 / 反向 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | `.DataTypeForBinQuery` 折叠 240->4 个 `.o`（31.4s），13/13 对抗矩阵 bit-exact PASS |
-| `ConfusionTransposeD` | 搬运 / 视图 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | 全量 0/120 + `mssanitizer` 0 错 + 9/9 泛化 bit-exact PASS |
-| `LayerNormV3` | Vector / 规约 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | BF16 7-bit 顺序累加对齐 + 独立可选输出 + 广义 `gamma/beta` 广播（88/88 PASS） |
-| `SyncBatchNormGatherStats` | Vector / 规约 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | 跨核统计量二阶归约逐比特对齐 |
-| `PReluGradUpdate` | Elementwise | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | 广播梯度更新，192 组合 + 9/9 泛化 PASS |
-| `QuantUpdateScatter` | Index / 量化 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | 消除 `SetDeqScale` 可变全局符号，14/14 对抗矩阵 bit-exact PASS |
-| `MultilabelMarginLoss` | 复杂损失 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | FP32/FP16/BF16 × INT32/INT64 全覆盖 PASS |
-| `CtcLossV2` | 动态规划 | 待补录 | AC | 首轮已通关（待专项调优） | 空闲 | 24 组 dtype 混用 + 0D/1D/2D/空张量 21/21 PASS |
+| `StridedSliceGrad` | 搬运 / 反向 | **38.04** *(PUB)* | AC | 首轮已通关（待专项调优） | 空闲 | `.DataTypeForBinQuery` 折叠 240->4 个 `.o`（31.4s），13/13 对抗矩阵 bit-exact PASS |
+| `ConfusionTransposeD` | 搬运 / 视图 | **40.81** *(PUB)* | AC | 首轮已通关（待专项调优） | 空闲 | 全量 0/120 + `mssanitizer` 0 错 + 9/9 泛化 bit-exact PASS |
+| `LayerNormV3` | Vector / 规约 | **31.87** *(PUB)* | AC | 首轮已通关（待专项调优） | 空闲 | BF16 7-bit 顺序累加对齐 + 独立可选输出 + 广义 `gamma/beta` 广播（88/88 PASS） |
+| `SyncBatchNormGatherStats` | Vector / 规约 | **39.27** *(PUB)* | AC | 首轮已通关（待专项调优） | 空闲 | 跨核统计量二阶归约逐比特对齐 |
+| `PReluGradUpdate` | Elementwise | **40.99** *(PUB)* | AC | 首轮已通关（待专项调优） | 空闲 | 广播梯度更新，192 组合 + 9/9 泛化 PASS |
+| `QuantUpdateScatter` | Index / 量化 | **46.02** *(PUB)* | AC | 首轮已通关（待专项调优） | 空闲 | 消除 `SetDeqScale` 可变全局符号，14/14 对抗矩阵 bit-exact PASS |
+| `MultilabelMarginLoss` | 复杂损失 | **27.91** *(PUB)* | AC | 首轮已通关（待专项调优） | 空闲 | FP32/FP16/BF16 × INT32/INT64 全覆盖 PASS |
+| `CtcLossV2` | 动态规划 | **27.25** *(PUB)* | AC | 首轮已通关（待专项调优） | 空闲 | 24 组 dtype 混用 + 0D/1D/2D/空张量 21/21 PASS |
+
+> **2026-12-04 补录说明**：本次 10 道官网分由 CANNJudge **公开排行榜 API** 按账号昵称 `MacroBright`（队伍 `三傻大闹Ascend`）拉取（`/api/problems/<id>/ranking?q=MacroBright`，无需登录），来源标为 `PUB`；其中 `PadV3Grad 40.50` 与历史记录一致，`ConcatD 53.99` 为榜单当前 latest 分（SCOREBOARD 原 53.45）。已由 `PadV3Grad` 12-03 04:28 提交时间与 40.50 分比对确认是本账号。
+>
+> 榜单口径：10 题满分 2300（raw 100 × difficulty 1/2/3 共 23 个权重单位）；当前加权总分 **905.65**，Top-1 队伍 **2063.01**；每题 raw 差距约 2x。明细见 [docs/SWARM_TUNING_PLAN.md](docs/SWARM_TUNING_PLAN.md) §1.1。

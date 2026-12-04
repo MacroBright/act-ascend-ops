@@ -10,7 +10,7 @@
 
 ## 一、算子规格与接口契约 (Spec Analysis)
 
-综合核对工程骨架 [`sync_batch_norm_gather_stats_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/op_host/sync_batch_norm_gather_stats_def.cpp)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/samples/reference.py)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/samples/case.json)、[`test_aclnn_sync_batch_norm_gather_stats.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/examples/test_aclnn_sync_batch_norm_gather_stats.cpp) 以及官方 [`ops-nn-master/experimental/norm/sync_batch_norm_gather_stats`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/experimental/norm/sync_batch_norm_gather_stats/op_host/sync_batch_norm_gather_stats_def.cpp)：
+综合核对工程骨架 [`sync_batch_norm_gather_stats_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/op_host/sync_batch_norm_gather_stats_def.cpp)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/samples/reference.py)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/samples/case.json)、[`test_aclnn_sync_batch_norm_gather_stats.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/examples/test_aclnn_sync_batch_norm_gather_stats.cpp) 以及官方 [`ops-nn-master/experimental/norm/sync_batch_norm_gather_stats`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/experimental/norm/sync_batch_norm_gather_stats/op_host/sync_batch_norm_gather_stats_def.cpp)：
 
 ### 1.1 输入 / 输出 / 属性契约（以工程 `*_def.cpp` 与 `reference.py` 为准）
 
@@ -30,12 +30,12 @@
 
 > **关键契约核对结论**：
 > 1. **无 `OPTIONAL` 输入张量，但保留防御性空指针/空 Tensor 处理**：与 `SyncBatchNormGatherStatsWithCounts`（存在 `mean_all`/`invstd_all` 或可选 `running_mean`/`running_var`）不同，本赛题 `sync_batch_norm_gather_stats_def.cpp` 的 5 个输入与 4 个输出全部为 `REQUIRED`（无 `mean_all`/`invstd_all`、`counts` 命名为 `sample_count`、running 状态输入命名为 `mean`/`variance`、更新后输出命名为 `new_mean`/`new_variance`）。即便如此，Host `InferShape`/`Tiling` 仍须以 `GetInputShape`/`GetOptionalInputShape` 做空指针防御，并对 `C == 0`（`aclnnSyncBatchNormGatherStats.md` 声明 `mean`/`variance` 支持空 Tensor）做安全空返回处理。
-> 2. **`new_mean` / `new_variance` 恒为 `DT_FLOAT`**：工程骨架 [`sync_batch_norm_gather_stats_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/op_host/sync_batch_norm_gather_stats_def.cpp#L54-L65) 明确将输出 2、3 注册为 `{ge::DT_FLOAT, ge::DT_FLOAT}`，且 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L82-L87) 明确注明：*"`batch_mean/batch_invstd` 与输入同 dtype（f16 用例 f16、f32 用例 f32），`new_mean/new_var` 恒 float32"*。这与 `ops-nn-master` 将输出 2、3 设为 `{DT_FLOAT16, DT_FLOAT}` 并由手写 `op_api` 再 Cast 的架构不同——本工程采用自动生成的 `autogen/aclnn_*.cpp`，Kernel 侧写 `new_mean` / `new_variance` 时**必须按 `float`（4B/元素）写回**，绝不能按 `T=half`（2B/元素）写回。
+> 2. **`new_mean` / `new_variance` 恒为 `DT_FLOAT`**：工程骨架 [`sync_batch_norm_gather_stats_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/op_host/sync_batch_norm_gather_stats_def.cpp#L54-L65) 明确将输出 2、3 注册为 `{ge::DT_FLOAT, ge::DT_FLOAT}`，且 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L82-L87) 明确注明：*"`batch_mean/batch_invstd` 与输入同 dtype（f16 用例 f16、f32 用例 f32），`new_mean/new_var` 恒 float32"*。这与 `ops-nn-master` 将输出 2、3 设为 `{DT_FLOAT16, DT_FLOAT}` 并由手写 `op_api` 再 Cast 的架构不同——本工程采用自动生成的 `autogen/aclnn_*.cpp`，Kernel 侧写 `new_mean` / `new_variance` 时**必须按 `float`（4B/元素）写回**，绝不能按 `T=half`（2B/元素）写回。
 > 3. **硬件配置**：`this->AICore().AddConfig("ascend910b");`。
 
 ### 1.2 `op_def` Dtype 配对缺陷与修正
 
-CANN `OpDef` 的 `.DataType({...})` 列表是**按列一一配对**的。当前骨架 [`sync_batch_norm_gather_stats_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/op_host/sync_batch_norm_gather_stats_def.cpp#L12-L65) 仅注册了 2 列：
+CANN `OpDef` 的 `.DataType({...})` 列表是**按列一一配对**的。当前骨架 [`sync_batch_norm_gather_stats_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/op_host/sync_batch_norm_gather_stats_def.cpp#L12-L65) 仅注册了 2 列：
 - 列 0：`(float, float, int32, float, float) -> (float, float, float, float)`
 - 列 1：`(float16, float16, int64, float16, float16) -> (float16, float16, float, float)`
 
@@ -53,7 +53,7 @@ CANN `OpDef` 的 `.DataType({...})` 列表是**按列一一配对**的。当前�
 
 ### 1.3 `InferShape` 校验与推导逻辑修正
 
-当前骨架 [`sync_batch_norm_gather_stats_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/op_host/sync_batch_norm_gather_stats_infershape.cpp#L16-L32) 直接执行 `*output_shape = *in_shape`（将输入 0/1/2/3 的 shape 分别赋给输出 0/1/2/3），导致输出 0/1 被错误推导为 2D `[N, C]`、输出 2（`new_mean`）被错误推导为 `[N]`（例如 `case.json` 下变为 `[1,6], [1,6], [1], [6]` 而非 `[6], [6], [6], [6]`）。
+当前骨架 [`sync_batch_norm_gather_stats_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/op_host/sync_batch_norm_gather_stats_infershape.cpp#L16-L32) 直接执行 `*output_shape = *in_shape`（将输入 0/1/2/3 的 shape 分别赋给输出 0/1/2/3），导致输出 0/1 被错误推导为 2D `[N, C]`、输出 2（`new_mean`）被错误推导为 `[N]`（例如 `case.json` 下变为 `[1,6], [1,6], [1], [6]` 而非 `[6], [6], [6], [6]`）。
 
 **修正后的 `InferShapeSyncBatchNormGatherStats` 严格步骤**：
 1. **非空指针校验**：获取 5 个输入 shape（`sum_shape`, `square_sum_shape`, `count_shape`, `mean_shape`, `var_shape`）与 4 个输出 shape（`batch_mean_shape`, `batch_invstd_shape`, `new_mean_shape`, `new_var_shape`），任一为 `nullptr` 返回 `ge::GRAPH_FAILED`。
@@ -98,12 +98,12 @@ CANN `OpDef` 的 `.DataType({...})` 列表是**按列一一配对**的。当前�
 
 ### 2.2 逐行核对 `reference.py`：TBE FP16 核量化语义与 FP32 累加保护
 
-逐行审阅 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L3-L88)，发现了一个**决定赛题评测能否全绿的核心语义事实**：
+逐行审阅 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L3-L88)，发现了一个**决定赛题评测能否全绿的核心语义事实**：
 
-1. **910B 内置算子实际按 FP16 量化边界执行（[`reference.py:L3-L25`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L3-L25)）**：
+1. **910B 内置算子实际按 FP16 量化边界执行（[`reference.py:L3-L25`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L3-L25)）**：
    - 910B 原内置 TBE 核本身以 `float16` 为外部数据契约，面对 `float32` 用例时编译期在其外围自动插入 `Cast(fp32->fp16)` 与 `Cast(fp16->fp32)`。
    - **关键证据（`Test_050`）**：当 `total_square_sum = 100.001`（`fp32`）时，经 `fp16` 量化后变为 `100.0`，使得 `batch_var` **恰好为 `0`**，进而 `batch_invstd = 1/sqrt(eps) = 10000`；若直接在 `fp32` 下计算则会得到 `315.86`，直接超出 `rtol=1e-4, atol=1e-4` 阈值而判为 **`Wrong Answer`**！
-   - 同样，对于输出 `new_mean` / `new_variance`（虽然接口声明为 `float32`），[`reference.py:L20-L22, L87-L88`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L20-L22) 实测输出值落在 `fp16` 网格上（如 `new_mean = 0.09997559 = fp16(0.1)`、`new_var = 0.89990234 = fp16(0.9)`），对于数值较大的输出（如 $> 10$），纯 `fp32` 输出与 `fp16` 网格值之差会大于 `rtol=1e-4`。
+   - 同样，对于输出 `new_mean` / `new_variance`（虽然接口声明为 `float32`），[`reference.py:L20-L22, L87-L88`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L20-L22) 实测输出值落在 `fp16` 网格上（如 `new_mean = 0.09997559 = fp16(0.1)`、`new_var = 0.89990234 = fp16(0.9)`），对于数值较大的输出（如 $> 10$），纯 `fp32` 输出与 `fp16` 网格值之差会大于 `rtol=1e-4`。
 2. **中间运算必须全程在 FP32 中执行（FP16 Cast FP32 累加保护）**：
    - `reference.py` 第 68~80 行明确以 `np.float32(...)` 执行除法、减法、开方倒数与 EMA 乘加（`eps` 也以 `fp32` `1e-5` 参与计算，不回退 `fp16`）。
    - 在 Ascend 910B3 Kernel 中：
@@ -119,7 +119,7 @@ CANN `OpDef` 的 `.DataType({...})` 列表是**按列一一配对**的。当前�
 | :--- | :--- | :--- | :--- |
 | **`N_ranks == 1`（单卡）** | 直接用单行统计量计算 | 走向量化快路径 | 独立快路径 `ROUTE_SINGLE_RANK_FAST`，零归约开销 |
 | **`N_ranks > 1`（多卡 2~64 及更大）** | `reference.py` 源码注释标注 `total_sum` 为 `[world_size, C]`，但该版 `reference.py` 仅取第 0 行/首元素 | 沿 `N_ranks` 归约 `total_sum`、`total_square_sum` 与 `sample_count` | **必须按真实多卡语义沿 `N_ranks` 轴求和**（`N==1` 时与 `reference.py` 完全等价，且支持泛化多卡用例） |
-| **`sample_count_all == 1`** | [`reference.py:L19, L76`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L76) `inv_count_unbias = inf`，导致 `new_variance` 为 `±inf`（若 `batch_var==0` 则 `nan`） | [`ops-nn:L358`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/experimental/norm/sync_batch_norm_gather_stats/op_kernel/sync_batch_norm_gather_stats_kernel.h#L358) 退化为有偏 `momentum`，防 `NaN` | **Gate 1 决策点 #2**：默认提供对齐 `reference.py` 的 IEEE 除法 `countAll / (countAll - 1.0f)`（可由 `TilingData` 位开关切至有偏保护） |
+| **`sample_count_all == 1`** | [`reference.py:L19, L76`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L76) `inv_count_unbias = inf`，导致 `new_variance` 为 `±inf`（若 `batch_var==0` 则 `nan`） | [`ops-nn:L358`](file:///home/bright/win_office/Ascend%20workspace/ascend%E7%AE%97%E5%AD%90%E5%BA%93/ops-nn-master/experimental/norm/sync_batch_norm_gather_stats/op_kernel/sync_batch_norm_gather_stats_kernel.h#L358) 退化为有偏 `momentum`，防 `NaN` | **Gate 1 决策点 #2**：默认提供对齐 `reference.py` 的 IEEE 除法 `countAll / (countAll - 1.0f)`（可由 `TilingData` 位开关切至有偏保护） |
 | **`sample_count_all == 0`** | `sum_i / 0` 产生 `±inf` 或 `nan` | `reciprocalCount = 0.0f` 置零保护 | 可通过同一 `strictTbeBehavior` 标志控制，默认按 `reference.py` 还是零保护须与 `count==1` 协同确认 |
 | **`batch_var < 0`（浮点抵消）** | 不截断，`var_res` 直接加 `eps` 开方 | 不截断 | 与 `reference.py` 一致：不做 `Max(batchVar, 0)` 截断（除非 `var_res + eps < 0` 触发特殊值） |
 | **`C == 0`（空通道）** | 无元素写出 | `aclnn` 直接成功返回 | Host 下发 `ROUTE_EMPTY`，`blockDim = 1`，Kernel 立即 `return` |
@@ -271,7 +271,7 @@ $$c_{align} = \text{CeilAlign}(c_{tile}, 16)$$
 
 ### 6.1 `SyncBatchNormGatherStatsTilingData` 结构体设计
 
-文件：[`sync_batch_norm_gather_stats_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/op_kernel/sync_batch_norm_gather_stats_tiling_data.h)（纯 POD 平坦结构，共 96 字节，远小于 4096B 上限，支持 `SyncBatchNormGatherStats` 全路由共用单一结构体，避免多结构体切换复杂度）：
+文件：[`sync_batch_norm_gather_stats_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/op_kernel/sync_batch_norm_gather_stats_tiling_data.h)（纯 POD 平坦结构，共 96 字节，远小于 4096B 上限，支持 `SyncBatchNormGatherStats` 全路由共用单一结构体，避免多结构体切换复杂度）：
 
 ```cpp
 #ifndef _SYNCBATCHNORMGATHERSTATS_TILING_DATA_H_
@@ -313,7 +313,7 @@ struct SyncBatchNormGatherStatsTilingData {
 
 ### 6.2 `TilingKey` (`schMode`) 模板分发设计
 
-文件：[`sync_batch_norm_gather_stats_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/op_kernel/sync_batch_norm_gather_stats_tiling_key.h)（沿用工程 `ASCENDC_TPL_ARGS_DECL` / `ASCENDC_TPL_SEL` 机制）：
+文件：[`sync_batch_norm_gather_stats_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/op_kernel/sync_batch_norm_gather_stats_tiling_key.h)（沿用工程 `ASCENDC_TPL_ARGS_DECL` / `ASCENDC_TPL_SEL` 机制）：
 
 | `schMode` | 主数据类型 `T` | `sample_count` 类型 `CountT` | 说明 |
 | :---: | :---: | :---: | :--- |
@@ -323,7 +323,7 @@ struct SyncBatchNormGatherStatsTilingData {
 | `3` (`SYNCBATCHNORMGATHERSTATS_TPL_SCH_MODE_3`) | `half` | `int64_t` | FP16 + INT64 |
 
 - Host 侧根据 `total_sum->GetDataType()` 与 `sample_count->GetDataType()` 通过 `GET_TPL_TILING_KEY(...)` 选择 `0..3`；
-- Kernel 入口 [`sync_batch_norm_gather_stats.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/op_kernel/sync_batch_norm_gather_stats.cpp) 使用 `if constexpr (schMode == ...)` 实例化 `SyncBatchNormGatherStats<T, CountT>`，编译期消除冗余模板分支，控制核内 I-Cache 体积。
+- Kernel 入口 [`sync_batch_norm_gather_stats.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/op_kernel/sync_batch_norm_gather_stats.cpp) 使用 `if constexpr (schMode == ...)` 实例化 `SyncBatchNormGatherStats<T, CountT>`，编译期消除冗余模板分支，控制核内 I-Cache 体积。
 
 ### 6.3 CANNJudge 7 核心文件精确改造清单
 
@@ -367,12 +367,12 @@ struct SyncBatchNormGatherStatsTilingData {
 ### 7.2 待人类主控确认的决策点 (Gate 1)
 
 1. **【关键精度对齐】FP32 路径是否按 `reference.py` 启用首尾 FP16 量化舍入？（推荐：启用）**
-   - **选项 A（推荐）**：按 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L5-L25) 实测语义，FP32 输入进 UB 后先做 `fp32 -> fp16 -> fp32` 量化（中间全 FP32 累加计算，输出前再 `fp16` 舍入写出），确保 CANNJudge 50 条题目测试集（含 `Test_050`）100% 通过。
+   - **选项 A（推荐）**：按 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L5-L25) 实测语义，FP32 输入进 UB 后先做 `fp32 -> fp16 -> fp32` 量化（中间全 FP32 累加计算，输出前再 `fp16` 舍入写出），确保 CANNJudge 50 条题目测试集（含 `Test_050`）100% 通过。
    - **选项 B**：走纯 FP32 原生精度不做 FP16 量化（在 `Test_050` 及大值输出场景下会偏离 `reference.py` 黄金基准而 `Wrong Answer`）。
    - *说明*：本设计通过 `TilingData::flags` bit0 控制该行为，可在两档间一键切换，但默认行为需 Gate 1 拍板。
 
 2. **【关键边界语义】`sample_count_all == 1` 时 `new_variance` 的无偏系数行为？（推荐：对齐 `reference.py`）**
-   - **选项 A（推荐）**：严格对齐 [`reference.py:L76`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L76)，当 `countAll == 1` 时按 `countAll / (countAll - 1.0f)` 执行（产生 `+inf` / `nan`，与 `np.isclose(..., equal_nan=True)` 匹配）。
+   - **选项 A（推荐）**：严格对齐 [`reference.py:L76`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/SyncBatchNormGatherStats/code/samples/reference.py#L76)，当 `countAll == 1` 时按 `countAll / (countAll - 1.0f)` 执行（产生 `+inf` / `nan`，与 `np.isclose(..., equal_nan=True)` 匹配）。
    - **选项 B**：采用 `ops-nn-master` 保护逻辑，当 `countAll <= 1` 时退化为有偏系数 `momentum`（若 CANNJudge 存在 `count==1` 用例且标杆由 `reference.py` 生成，选项 B 会因有限值 vs `inf/nan` 不一致而 `Wrong Answer`）。
 
 3. **【Dtype 注册范围】`def.cpp` 是否仅扩展 `{DT_FLOAT, DT_FLOAT16} × {DT_INT32, DT_INT64}`（4 列），还是额外补充 `DT_BF16`？**

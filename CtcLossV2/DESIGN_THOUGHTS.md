@@ -9,7 +9,7 @@
 
 ## 一、算子规格与接口契约 (Spec Analysis & InferShape Fix)
 
-根据工程骨架 [`ctc_loss_v2_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_def.cpp)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/samples/case.json)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/samples/reference.py) 及 [`test_aclnn_ctc_loss_v2.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/examples/test_aclnn_ctc_loss_v2.cpp)：
+根据工程骨架 [`ctc_loss_v2_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_def.cpp)、[`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/samples/case.json)、[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/samples/reference.py) 及 [`test_aclnn_ctc_loss_v2.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/examples/test_aclnn_ctc_loss_v2.cpp)：
 
 ### 1.1 输入 / 输出与属性契约
 
@@ -30,16 +30,16 @@
 ### 1.2 骨架工程 4 处关键差异与缺陷诊断
 
 1. **dtype 注册范围与模板骨架不一致**：
-   - 现状：[`ctc_loss_v2_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_def.cpp#L12-L47) 仅注册了 2 组 dtype：`{DT_FLOAT, DT_FLOAT} × {DT_INT32, DT_INT64}`；而 [`ctc_loss_v2_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_tiling.cpp#L82) 与 [`ctc_loss_v2.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/op_kernel/ctc_loss_v2.cpp#L20) 骨架均包含 `DT_FLOAT16` / `DT_BF16`，且 `ops-nn` 权威定义（[`ctc_loss_v2_def.cpp`](file:///home/bright/win_office/Ascend%20workspace/ascend算子库/ops-nn-master/loss/ctc_loss_v2/op_host/ctc_loss_v2_def.cpp#L20-L29) 与 [`ctc_loss_v3_def.cpp`](file:///home/bright/win_office/Ascend%20workspace/ascend算子库/ops-nn-master/loss/ctc_loss_v3/op_host/ctc_loss_v3_def.cpp#L22-L57)）均为 `{DT_FLOAT, DT_FLOAT16, DT_BF16} × {DT_INT32, DT_INT64}` 共 **6 组**。
+   - 现状：[`ctc_loss_v2_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_def.cpp#L12-L47) 仅注册了 2 组 dtype：`{DT_FLOAT, DT_FLOAT} × {DT_INT32, DT_INT64}`；而 [`ctc_loss_v2_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_tiling.cpp#L82) 与 [`ctc_loss_v2.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/op_kernel/ctc_loss_v2.cpp#L20) 骨架均包含 `DT_FLOAT16` / `DT_BF16`，且 `ops-nn` 权威定义（[`ctc_loss_v2_def.cpp`](file:///home/bright/win_office/Ascend%20workspace/ascend算子库/ops-nn-master/loss/ctc_loss_v2/op_host/ctc_loss_v2_def.cpp#L20-L29) 与 [`ctc_loss_v3_def.cpp`](file:///home/bright/win_office/Ascend%20workspace/ascend算子库/ops-nn-master/loss/ctc_loss_v3/op_host/ctc_loss_v3_def.cpp#L22-L57)）均为 `{DT_FLOAT, DT_FLOAT16, DT_BF16} × {DT_INT32, DT_INT64}` 共 **6 组**。
    - 对策：需在 Gate 1 拍板是否将 `*_def.cpp` 扩充至 6 组（建议扩充，并统一在 Kernel 侧执行 **FP16/BF16 $\rightarrow$ FP32 计算保护**）。
 2. **`log_alpha` 末维对齐与否的关键核对**：
-   - `ops-nn` 旧版 A2/A3 文档曾标注 `[N, T, align8(2*s_max + 1)]`，但赛题 [`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/samples/case.json#L126-L130)（$N=1, T=10, s_{\max}=8$）明确要求 `log_alpha` 形状为 **`[1, 10, 17]`**（`680` 字节 = $1 \times 10 \times (2\times 8 + 1) \times 4\text{B}$），[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/samples/reference.py#L103-L109) 同样以 $U = 2 \cdot s_{\max} + 1$ 作为输出逻辑形状，**绝不能输出 `align8` 后的 `24`**。
+   - `ops-nn` 旧版 A2/A3 文档曾标注 `[N, T, align8(2*s_max + 1)]`，但赛题 [`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/samples/case.json#L126-L130)（$N=1, T=10, s_{\max}=8$）明确要求 `log_alpha` 形状为 **`[1, 10, 17]`**（`680` 字节 = $1 \times 10 \times (2\times 8 + 1) \times 4\text{B}$），[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/samples/reference.py#L103-L109) 同样以 $U = 2 \cdot s_{\max} + 1$ 作为输出逻辑形状，**绝不能输出 `align8` 后的 `24`**。
 3. **`ValueDepend` 与 `aclnn` 设备侧张量访问陷阱**：
-   - 当前 [`ctc_loss_v2_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_def.cpp#L24-L35) 未给 `input_lengths` / `target_lengths` 声明 `.ValueDepend(OPTIONAL)`。
-   - 在 `aclnn` 单算子调用（见 [`test_aclnn_ctc_loss_v2.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/examples/test_aclnn_ctc_loss_v2.cpp#L15-L16)）中，`input_lengths` 与 `target_lengths` 驻留在 Device HBM，Host Tiling 期间 `GetInputTensor(3)->GetData()` 可能为 `nullptr`！
+   - 当前 [`ctc_loss_v2_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_def.cpp#L24-L35) 未给 `input_lengths` / `target_lengths` 声明 `.ValueDepend(OPTIONAL)`。
+   - 在 `aclnn` 单算子调用（见 [`test_aclnn_ctc_loss_v2.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/examples/test_aclnn_ctc_loss_v2.cpp#L15-L16)）中，`input_lengths` 与 `target_lengths` 驻留在 Device HBM，Host Tiling 期间 `GetInputTensor(3)->GetData()` 可能为 `nullptr`！
    - **架构铁律**：Host Tiling 优先从输出张量 `log_alpha` 的已知第 2 维 $U = \text{logAlphaShape.GetDim}(2)$ 反推 $s_{\max\_upper} = (U - 1) / 2$；仅当 `target_lengths` 确认为 Host 可读 ConstTensor 时再读取并交叉校验；Kernel 侧则**永远从 Device GM 读取实际 `input_lengths[n]` 与 `target_lengths[n]`**，彻底杜绝空指针失败。
 4. **`InferShape` 占位符完全错误**：
-   - [`ctc_loss_v2_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_infershape.cpp#L13-L33) 当前仅把输入形状原样拷贝给输出，必须全面重写并补全 `InferDataType`。
+   - [`ctc_loss_v2_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_infershape.cpp#L13-L33) 当前仅把输入形状原样拷贝给输出，必须全面重写并补全 `InferDataType`。
 
 ### 1.3 `InferShape` 与 `InferDataType` 修正规范
 
@@ -71,7 +71,7 @@
 构造长度为 $2 L_n + 1$ 的扩展序列 $l'$：
 $$l'_s = \begin{cases} \text{blank}, & s \bmod 2 == 0 \\ \text{targets}_n[s / 2], & s \bmod 2 == 1 \end{cases}, \quad 0 \le s < 2 L_n + 1$$
 
-> **负数标签边界（对齐 `reference.py`）**：当 $\text{targets}_n[k] < 0$ 时，$t=0$ 取 `lp[0, blank]`，$t \ge 1$ 取 `lp[t, 0]`（[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/samples/reference.py#L127-L148)）。合法 CTC 标签均满足 $0 \le \text{target} < C$，此保护可避免非法负索引越界读 GM。注意 [`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/samples/case.json#L47-L50) 中 `targets` 取值范围 `[0, 4)` 已包含 `blank=0`（如 `[3, 0, 3, 0, 3, 3, 3, 2]`），因此**绝对禁止假设 `targets` 不含 `blank`**，必须直接比较相邻原始标签 `targets_n[s/2] != targets_n[s/2 - 1]` 判定跳步，而不可像 `CTCLossV3` 那样将偶数位硬编码比较！
+> **负数标签边界（对齐 `reference.py`）**：当 $\text{targets}_n[k] < 0$ 时，$t=0$ 取 `lp[0, blank]`，$t \ge 1$ 取 `lp[t, 0]`（[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/samples/reference.py#L127-L148)）。合法 CTC 标签均满足 $0 \le \text{target} < C$，此保护可避免非法负索引越界读 GM。注意 [`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/samples/case.json#L47-L50) 中 `targets` 取值范围 `[0, 4)` 已包含 `blank=0`（如 `[3, 0, 3, 0, 3, 3, 3, 2]`），因此**绝对禁止假设 `targets` 不含 `blank`**，必须直接比较相邻原始标签 `targets_n[s/2] != targets_n[s/2 - 1]` 判定跳步，而不可像 `CTCLossV3` 那样将偶数位硬编码比较！
 
 **前向对数概率递推**：
 - **初值 ($t = 0$, 当 $T_n > 0$)**：
@@ -92,7 +92,7 @@ $$m = \max(l_1, l_2, l_3)$$
 
 ### 2.3 与 910B 内置 `ops_legacy` 的关键语义对齐：`[start(t), end(t))` 剪枝窗口
 
-对比标准全窗口 DP（如 PyTorch / `CTCLossV3`）与赛题 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/samples/reference.py#L9-L61)（对 910B 预编译 TIK `ops_legacy/dynamic/ctc_loss_v2.py` 的逐位复刻）：
+对比标准全窗口 DP（如 PyTorch / `CTCLossV3`）与赛题 [`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/samples/reference.py#L9-L61)（对 910B 预编译 TIK `ops_legacy/dynamic/ctc_loss_v2.py` 的逐位复刻）：
 
 - **实证现象**：在 `case.json`（$T_n=10, L_n=8, \text{repeats}=2$）上，`reference.py` 在时间步 $t \in [1, 9]$ 仅更新可达状态窗口 $[start(t), end(t))$，**窗口外的状态保持 $-\infty$**（例如 $t=1$ 仅 $s=3$ 有限，$s=0,1,2$ 均为 $-\infty$）。若采用无窗口全状态 DP，$s < start(t)$ 会得到有限值，导致 `log_alpha` 与 `case.json` 黄金输出大面积不匹配！
 - **窗口推进公式（$\text{count\_trace}$）**：
@@ -106,7 +106,7 @@ $$m = \max(l_1, l_2, l_3)$$
      - 若 `t <= L_n + repeats` 则 `end += e_inc[t - 1]`；
      - 有效更新区间为 $[start, end) \cap [0, 2 L_n + 1)$，区间外强置 $-\infty$。
 - **工程实现友好性**：向量流水线仍可按 64 对齐长度做无分支 `logadd3`，每步仅需一条 `Select` 配合窗口掩码 $[start(t), end(t))$ 将窗口外置为 $-\infty$，既保住 SIMD 向量吞吐，又与 910B `ops_legacy` 逐位对齐。
-- **`N > 1` `log_alpha` 布局修正**：[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/samples/reference.py#L15-L20) 指出 910B 旧版 TIK 实现在 `N > 1` 时误用 `n * T * align8(U)` 作批基址导致内存越界写飞。本设计**严格按声明形状 `[N, T, U]`（其中 $U = 2 \cdot s_{\max} + 1$）使用精确批步长 `T * U` 写入 `log_alpha`**，杜绝越界写入与 `mssanitizer` 报错。
+- **`N > 1` `log_alpha` 布局修正**：[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/samples/reference.py#L15-L20) 指出 910B 旧版 TIK 实现在 `N > 1` 时误用 `n * T * align8(U)` 作批基址导致内存越界写飞。本设计**严格按声明形状 `[N, T, U]`（其中 $U = 2 \cdot s_{\max} + 1$）使用精确批步长 `T * U` 写入 `log_alpha`**，杜绝越界写入与 `mssanitizer` 报错。
 
 ### 2.4 `targets` 1D 前缀偏移与边界条件汇总
 
@@ -252,7 +252,7 @@ Host 侧根据 $U_{\text{align}} = \text{CeilAlign}(2 \cdot s_{\max} + 1, 64)$ �
 
 ### 6.1 `CtcLossV2TilingData` 结构设计（全 `int64_t` 8B 对齐，兼容 UT `to_string<int64_t>`）
 
-文件：[`ctc_loss_v2_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/op_kernel/ctc_loss_v2_tiling_data.h)
+文件：[`ctc_loss_v2_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/op_kernel/ctc_loss_v2_tiling_data.h)
 
 ```cpp
 #ifndef _CTCLOSSV2_TILING_DATA_H_
@@ -292,7 +292,7 @@ struct CtcLossV2TilingData {
 
 ### 6.2 `TilingKey` 模板参数设计
 
-文件：[`ctc_loss_v2_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/op_kernel/ctc_loss_v2_tiling_key.h)
+文件：[`ctc_loss_v2_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/op_kernel/ctc_loss_v2_tiling_key.h)
 
 采用双维度模板组合（或扁平 `schMode` 0~5 编码 `probDtype × idxDtype`）：
 - `probMode`：`0 = float` (`DT_FLOAT`)，`1 = half` (`DT_FLOAT16`)，`2 = bfloat16_t` (`DT_BF16`)；
@@ -337,10 +337,10 @@ struct CtcLossV2TilingData {
 ### 7.2 Gate 1 待人类主控确认的决策点
 
 1. **决策点 1（`*_def.cpp` dtype 范围是否扩充至 FP16 / BF16）**：
-   - 现状 [`ctc_loss_v2_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_def.cpp#L12-L47) 仅注册 `DT_FLOAT × {DT_INT32, DT_INT64}`，而骨架 `tiling`/`kernel` 与 `ops-nn` 均包含 `DT_FLOAT16` 与 `DT_BF16`。
+   - 现状 [`ctc_loss_v2_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/op_host/ctc_loss_v2_def.cpp#L12-L47) 仅注册 `DT_FLOAT × {DT_INT32, DT_INT64}`，而骨架 `tiling`/`kernel` 与 `ops-nn` 均包含 `DT_FLOAT16` 与 `DT_BF16`。
    - **建议（推荐）**：扩充 `*_def.cpp` 至 6 组 `{DT_FLOAT, DT_FLOAT16, DT_BF16} × {DT_INT32, DT_INT64}` 并全部走 FP32 内部计算保护；或者保守起见仅保留 2 组 `DT_FLOAT`。请拍板。
 2. **决策点 2（`[start(t), end(t))` 剪枝窗口 vs 全状态 DP，及 `N > 1` `log_alpha` 步长）**：
-   - 910B 内置 `ops_legacy`（[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/CtcLossV2/code/samples/reference.py)）对 `[start(t), end(t))` 之外写 `-inf`，这是通过 `case.json` 验收的**必要条件**；但 `ops_legacy` 在 `N > 1` 时存在 `align8(U)` 写飞 bug。
+   - 910B 内置 `ops_legacy`（[`reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/CtcLossV2/code/samples/reference.py)）对 `[start(t), end(t))` 之外写 `-inf`，这是通过 `case.json` 验收的**必要条件**；但 `ops_legacy` 在 `N > 1` 时存在 `align8(U)` 写飞 bug。
    - **建议（推荐）**：Kernel 严格复刻 `[start(t), end(t))` 窗口剪枝（保证 `case.json` 与 `N=1` 用例 100% 匹配），同时在 `N > 1` 时修正为安全无越界的精确步长 `T * (2*s_max + 1)`。请确认。
 3. **决策点 3（`ValueDepend(OPTIONAL)` 与 2D `log_probs [T, C]` 兼容）**：
    - **建议（推荐）**：在 `*_def.cpp` 为 `input_lengths`/`target_lengths` 增加 `.ValueDepend(OPTIONAL)` 以使能 GE 静态 `InferShape`，同时 `Tiling` 以 `log_alpha` `dim[2]` 为主数据源确保 `aclnn` 设备端张量输入下零失败；并顺带兼容 2D `[T, C]` 输入（视为 `N=1`）。是否同意？

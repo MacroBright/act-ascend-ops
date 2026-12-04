@@ -10,7 +10,7 @@
 
 ## 一、算子规格与接口契约 (Spec Analysis)
 
-依据工程骨架 [`strided_slice_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_def.cpp)、[`samples/case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/samples/case.json)、[`samples/reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/samples/reference.py) 及调用样例 [`test_aclnn_strided_slice_grad.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/examples/test_aclnn_strided_slice_grad.cpp)：
+依据工程骨架 [`strided_slice_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_def.cpp)、[`samples/case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/samples/case.json)、[`samples/reference.py`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/samples/reference.py) 及调用样例 [`test_aclnn_strided_slice_grad.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/examples/test_aclnn_strided_slice_grad.cpp)：
 
 ### 1.1 输入、输出与属性契约
 
@@ -32,14 +32,14 @@
 
 1. **【关键 ABI 边界】严禁盲目添加 `.ValueDepend(...)`**：
    - `ops-math` 官方 `aclnnStridedSliceGrad` 将 `shape/begin/end/strides` 设为 `.ValueDepend(OPTIONAL)`，生成的 C API 前四参为 `const aclIntArray *`。
-   - **但本赛题脚手架 [`strided_slice_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_def.cpp) 未配置 `ValueDepend`**，且本地调用样例 [`test_aclnn_strided_slice_grad.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/examples/test_aclnn_strided_slice_grad.cpp#L26-L39) 明确将前四个输入作为 **`const aclTensor*`**（Device 侧 GM 内存）传入 `aclnnStridedSliceGradGetWorkspaceSize`！
+   - **但本赛题脚手架 [`strided_slice_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_def.cpp) 未配置 `ValueDepend`**，且本地调用样例 [`test_aclnn_strided_slice_grad.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/examples/test_aclnn_strided_slice_grad.cpp#L26-L39) 明确将前四个输入作为 **`const aclTensor*`**（Device 侧 GM 内存）传入 `aclnnStridedSliceGradGetWorkspaceSize`！
    - 若在 `def.cpp` 擅自添加 `.ValueDepend(...)`，会导致自动生成的 `aclnn_strided_slice_grad.h` 函数签名变为 `const aclIntArray*`，直接导致 `examples/` 与 CANNJudge 评测机编译失败。
-   - **架构推论**：Host `TilingFunc` 在 ACLNN 运行期无法保证 `context->GetInputTensor(0..3)->GetData()` 可读（通常为 `nullptr`），但 Kernel 入口 [`strided_slice_grad.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad.cpp#L15) 已接收 `GM_ADDR shape, GM_ADDR begin, GM_ADDR end, GM_ADDR strides`。因此本设计采用 **“Host-Const 可选直通 + Device-GM 参数兜底”双模式契约**：Host 能拿到 Const 值时直接完成归一化与路由；拿不到时，Kernel 在 `Init()` 阶段从 GM 一次性 DMA 读入 `shape/begin/end/strides`（各 $\le 64\text{B}$）并执行同一套归一化逻辑！
+   - **架构推论**：Host `TilingFunc` 在 ACLNN 运行期无法保证 `context->GetInputTensor(0..3)->GetData()` 可读（通常为 `nullptr`），但 Kernel 入口 [`strided_slice_grad.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad.cpp#L15) 已接收 `GM_ADDR shape, GM_ADDR begin, GM_ADDR end, GM_ADDR strides`。因此本设计采用 **“Host-Const 可选直通 + Device-GM 参数兜底”双模式契约**：Host 能拿到 Const 值时直接完成归一化与路由；拿不到时，Kernel 在 `Init()` 阶段从 GM 一次性 DMA 读入 `shape/begin/end/strides`（各 $\le 64\text{B}$）并执行同一套归一化逻辑！
 2. **【骨架 Bug 1】`def.cpp` 数据类型组合残缺**：
-   - 现有骨架仅注册了 3 组位置配对：`(INT32, FP16)`、`(INT64, FP32)`、`(INT64, BF16)`。甚至官方首测点 [`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/samples/case.json) 的 `(INT32, FP32)` 组合都不在注册列表中！
-   - **修正方案**：参照 [`ConcatD`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/ConcatD/code/op_host/concat_d_def.cpp) 与 `ops-math` [`strided_slice_grad_def.cpp`](file:///home/bright/win_office/Ascend%20workspace/ascend算子库/ops-math-master/conversion/strided_slice_grad/op_host/strided_slice_grad_def.cpp)，将 `dy`/`y` 扩展至全量基础类型（`FP16, FP32, BF16, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64` 及可选 `BOOL, DOUBLE, COMPLEX32, COMPLEX64`），并与 `shape/begin/end/strides` 的 `{DT_INT32, DT_INT64}` 做完整笛卡尔配对（$2 \times N$ 组，见 Gate 1 决策点 #1 是否支持 `shape/begin/end/strides` 异构混用）。
+   - 现有骨架仅注册了 3 组位置配对：`(INT32, FP16)`、`(INT64, FP32)`、`(INT64, BF16)`。甚至官方首测点 [`case.json`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/samples/case.json) 的 `(INT32, FP32)` 组合都不在注册列表中！
+   - **修正方案**：参照 [`ConcatD`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/ConcatD/code/op_host/concat_d_def.cpp) 与 `ops-math` [`strided_slice_grad_def.cpp`](file:///home/bright/win_office/Ascend%20workspace/ascend算子库/ops-math-master/conversion/strided_slice_grad/op_host/strided_slice_grad_def.cpp)，将 `dy`/`y` 扩展至全量基础类型（`FP16, FP32, BF16, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64` 及可选 `BOOL, DOUBLE, COMPLEX32, COMPLEX64`），并与 `shape/begin/end/strides` 的 `{DT_INT32, DT_INT64}` 做完整笛卡尔配对（$2 \times N$ 组，见 Gate 1 决策点 #1 是否支持 `shape/begin/end/strides` 异构混用）。
 3. **【骨架 Bug 2】`InferShape` 逻辑错误**：
-   - 现有 [`strided_slice_grad_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_infershape.cpp#L28-L30) 错误地将 `InputShape(0)`（即 1D `shape` 张量自身的维度 `[4]`）直接赋给 `*output_shape`，而非 `shape` 张量的**值** `[2, 4, 5, 6]`！
+   - 现有 [`strided_slice_grad_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_host/strided_slice_grad_infershape.cpp#L28-L30) 错误地将 `InputShape(0)`（即 1D `shape` 张量自身的维度 `[4]`）直接赋给 `*output_shape`，而非 `shape` 张量的**值** `[2, 4, 5, 6]`！
    - **修正方案**：
      1. 在 `IMPL_OP_INFERSHAPE(StridedSliceGrad)` 注册 `.InputsDataDependency({0})`（仅作用于 GE 图编译态 Const 常量传播，**不改变 `OpDef` 与 `aclnn` C API 签名**）。
      2. 若 `context->GetInputTensor(0)` 非空且携带合法 Host 数据，逐元素读取 `shape[0..R-1]`（校验每一维 $\ge 0$，否则返回 `GRAPH_FAILED`），写入 `*output_shape`（`R == 0` 时输出标量 `DimNum = 0`）。
@@ -228,7 +228,7 @@ $$\text{ubBudget} = \text{ubSize} - 16384 \quad (\text{910B3 上为 } 180,224\te
 
 ### 6.1 `StridedSliceGradTilingData` 结构体设计
 
-文件：[`strided_slice_grad_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad_tiling_data.h)
+文件：[`strided_slice_grad_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad_tiling_data.h)
 
 ```cpp
 #ifndef _STRIDEDSLICEGRAD_TILING_DATA_H_
@@ -279,7 +279,7 @@ struct StridedSliceGradTilingData {
 
 ### 6.2 `TilingKey` 位宽模板分发设计
 
-文件：[`strided_slice_grad_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad_tiling_key.h)
+文件：[`strided_slice_grad_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/StridedSliceGrad/code/op_kernel/strided_slice_grad_tiling_key.h)
 
 | `schMode` (`TilingKey`) | 字节宽度 `elemBytes` | Kernel 模板参数 `T` | 覆盖 `dy` / `y` 数据类型 |
 | :---: | :---: | :---: | :--- |

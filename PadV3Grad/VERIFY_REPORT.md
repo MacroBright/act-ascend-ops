@@ -10,17 +10,17 @@
 
 ## 一、7 核心文件逐项审计矩阵
 
-对照 [`PadV3Grad/DESIGN_THOUGHTS.md`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/DESIGN_THOUGHTS.md) 与 910B3 非协商工程红线，逐文件核验如下：
+对照 [`PadV3Grad/DESIGN_THOUGHTS.md`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/DESIGN_THOUGHTS.md) 与 910B3 非协商工程红线，逐文件核验如下：
 
 | # | 文件 | 核验要点 | 结果 |
 | :---: | :--- | :--- | :---: |
-| 1 | [`op_host/pad_v3_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_host/pad_v3_grad_def.cpp) | 补齐 `DT_BF16`（`{BF16, FP16, FP32} × {INT64, INT32}` 共 6 组）；`paddings` 补充 `.ValueDepend(OPTIONAL)`；`mode`（默认 `"reflect"`）与 `paddings_contiguous`（默认 `true`）；`ascend910b` 配置 | PASS |
-| 2 | [`op_host/pad_v3_grad_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_host/pad_v3_grad_infershape.cpp) | 注册 `.InputsDataDependency({1})`；支持 `UnknownRank`、非常量 `paddings`、1..8 维校验、`int32/int64` + `paddings_contiguous` 解析、非负 pad 与 `outDim >= 0` 校验 | PASS |
-| 3 | [`op_host/pad_v3_grad_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_host/pad_v3_grad_tiling.cpp) | 注册 `.TilingInputsDataDependency({1})`；运行时查询 `GetCoreNumAiv()` 与 `GetCoreMemSize(UB)`（扣 16 KiB 保留区）；无损轴压缩 + `constant` 尾维融合；6 路路由分发 + `hasHostPaddings==0` GM 兜底；`MIN_BYTES_PER_CORE = 16KB`；`CalcRowAlign32` 保障跨核 32B 写所有权；`rowsPerBatch <= 4095`；`TilingKey` 0/1/2 | PASS |
-| 4 | [`op_kernel/pad_v3_grad_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad_tiling_data.h) | 480B 标准布局平坦 POD，自然 8B 对齐，本地 `g++ -std=c++17 -Wall -Wextra -Werror -Wpadded` 确认 0 隐式 padding | PASS |
-| 5 | [`op_kernel/pad_v3_grad_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad_tiling_key.h) | 2-bit `schMode` (`0, 1, 2`) 对应 `half` / `float` / `bfloat16_t` | PASS |
-| 6 | [`op_kernel/pad_v3_grad.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad.cpp) | 按 `schMode = 0/1/2` 实例化 `PadV3Grad<half/float/bfloat16_t>` | PASS |
-| 7 | [`op_kernel/pad_v3_grad.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ACT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad.h) | 6 路真实分发（`EMPTY` / `ZERO_PAD_COPY` / `CONST_SLICE` / `LAST_DIM_CONTIG_ACCUM` / `LAST_DIM_PAD_ACCUM` / `GENERIC_ND_HUGE`）；5 模式（含 `n==1` 防除零与多周期折叠）；非 `constant` 路径 FP32 累加 + `CAST_RINT` 回写；`DataCopy` 32B 全检 + `DataCopyPad` 尾槽零填充与 `blockCount <= 4095`；零 `TQueBind`、零 `PIPE_ALL`、零 950 API | PASS |
+| 1 | [`op_host/pad_v3_grad_def.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_host/pad_v3_grad_def.cpp) | 补齐 `DT_BF16`（`{BF16, FP16, FP32} × {INT64, INT32}` 共 6 组）；`paddings` 补充 `.ValueDepend(OPTIONAL)`；`mode`（默认 `"reflect"`）与 `paddings_contiguous`（默认 `true`）；`ascend910b` 配置 | PASS |
+| 2 | [`op_host/pad_v3_grad_infershape.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_host/pad_v3_grad_infershape.cpp) | 注册 `.InputsDataDependency({1})`；支持 `UnknownRank`、非常量 `paddings`、1..8 维校验、`int32/int64` + `paddings_contiguous` 解析、非负 pad 与 `outDim >= 0` 校验 | PASS |
+| 3 | [`op_host/pad_v3_grad_tiling.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_host/pad_v3_grad_tiling.cpp) | 注册 `.TilingInputsDataDependency({1})`；运行时查询 `GetCoreNumAiv()` 与 `GetCoreMemSize(UB)`（扣 16 KiB 保留区）；无损轴压缩 + `constant` 尾维融合；6 路路由分发 + `hasHostPaddings==0` GM 兜底；`MIN_BYTES_PER_CORE = 16KB`；`CalcRowAlign32` 保障跨核 32B 写所有权；`rowsPerBatch <= 4095`；`TilingKey` 0/1/2 | PASS |
+| 4 | [`op_kernel/pad_v3_grad_tiling_data.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad_tiling_data.h) | 480B 标准布局平坦 POD，自然 8B 对齐，本地 `g++ -std=c++17 -Wall -Wextra -Werror -Wpadded` 确认 0 隐式 padding | PASS |
+| 5 | [`op_kernel/pad_v3_grad_tiling_key.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad_tiling_key.h) | 2-bit `schMode` (`0, 1, 2`) 对应 `half` / `float` / `bfloat16_t` | PASS |
+| 6 | [`op_kernel/pad_v3_grad.cpp`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad.cpp) | 按 `schMode = 0/1/2` 实例化 `PadV3Grad<half/float/bfloat16_t>` | PASS |
+| 7 | [`op_kernel/pad_v3_grad.h`](file:///home/bright/win_office/ubantu_files/project/huawei_ICT_ascend/PadV3Grad/code/op_kernel/pad_v3_grad.h) | 6 路真实分发（`EMPTY` / `ZERO_PAD_COPY` / `CONST_SLICE` / `LAST_DIM_CONTIG_ACCUM` / `LAST_DIM_PAD_ACCUM` / `GENERIC_ND_HUGE`）；5 模式（含 `n==1` 防除零与多周期折叠）；非 `constant` 路径 FP32 累加 + `CAST_RINT` 回写；`DataCopy` 32B 全检 + `DataCopyPad` 尾槽零填充与 `blockCount <= 4095`；零 `TQueBind`、零 `PIPE_ALL`、零 950 API | PASS |
 
 ---
 
