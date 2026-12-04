@@ -24,7 +24,7 @@ constexpr uint32_t REDUCE_OUT_BYTES = 64U;
 constexpr uint32_t MEAN_BUF_BYTES = 1024U;
 constexpr uint64_t PARAM_SUBSET_SCRATCH_ELEMS = 1024ULL; // reduceTmpBuf_(4096B) / 4B
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix = false, bool EnableAlignedBroadcastDma = false>
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix = false, bool EnableAlignedBroadcastDma = false, bool BatchRowStats = false>
 class LayerNormV3 {
 public:
     __aicore__ inline LayerNormV3() {}
@@ -341,6 +341,53 @@ private:
         return (sqSum < 0.0f) ? 0.0f : (sqSum / countF);
     }
 
+    __aicore__ inline void PrepareBatchedFp32Stats(
+        const LocalTensor<float>& x, const LocalTensor<float>& squares,
+        const LocalTensor<float>& means, const LocalTensor<float>& sums,
+        uint32_t rows, uint32_t columns)
+    {
+        constexpr uint32_t elementsPerBlock = 8U;
+        const int32_t count = static_cast<int32_t>(columns);
+        const int32_t repeat = static_cast<int32_t>(rows);
+        const int32_t stride = static_cast<int32_t>(columns / elementsPerBlock);
+        const float countF = static_cast<float>(count);
+
+        WholeReduceSum<float>(means, x, count, repeat, 1, 1, stride);
+        SyncV2S();
+        for (uint32_t row = 0; row < rows; ++row) {
+            const uint32_t offset = row * columns;
+            const auto xRow = x[offset];
+            const float sum = means.GetValue(row);
+            const float mean = IsInfF32(sum) ? ReduceMeanSafe(xRow, squares[offset], columns, countF) : sum / countF;
+            means.SetValue(row, mean);
+            Adds(xRow, xRow, -mean, count);
+        }
+        PipeBarrier<PIPE_V>();
+
+        WholeReduceSum<float>(sums, x, count, repeat, 1, 1, stride);
+        SyncV2S();
+        for (uint32_t row = 0; row < rows; ++row) {
+            const float mean = means.GetValue(row);
+            if (!IsFiniteF32(mean)) {
+                continue;
+            }
+            const uint32_t offset = row * columns;
+            const auto xRow = x[offset];
+            const float sum = sums.GetValue(row);
+            const float delta = IsInfF32(sum) ? ReduceMeanSafe(xRow, squares[offset], columns, countF) : sum / countF;
+            if (IsFiniteF32(delta)) {
+                means.SetValue(row, mean + delta);
+                Adds(xRow, xRow, -delta, count);
+            }
+        }
+        PipeBarrier<PIPE_V>();
+
+        Mul(squares, x, x, static_cast<int32_t>(rows * columns));
+        PipeBarrier<PIPE_V>();
+        WholeReduceSum<float>(sums, squares, count, repeat, 1, 1, stride);
+        SyncV2S();
+    }
+
     __aicore__ inline float ComputeRstd(float varPlusEps)
     {
         LocalTensor<float> scalarBuf = reduceOutBuf_.Get<float>();
@@ -618,8 +665,8 @@ private:
     bool hasBeta_ = false;
 };
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
-__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::Init(
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma, bool BatchRowStats>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma, BatchRowStats>::Init(
     GM_ADDR x, GM_ADDR gamma, GM_ADDR beta,
     GM_ADDR y, GM_ADDR mean, GM_ADDR rstd,
     GM_ADDR userWorkspace,
@@ -704,8 +751,8 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
     }
 }
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
-__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::GetCoreRowRange(uint64_t& startRow, uint64_t& rowCount) const
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma, bool BatchRowStats>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma, BatchRowStats>::GetCoreRowRange(uint64_t& startRow, uint64_t& rowCount) const
 {
     const uint64_t cid = static_cast<uint64_t>(blockIdx_);
     if (cid < tiling_->formerCores) {
@@ -722,8 +769,8 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
     }
 }
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
-__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::LoadFullRowParams(
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma, bool BatchRowStats>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma, BatchRowStats>::LoadFullRowParams(
     const LocalTensor<float>& gammaFp32,
     const LocalTensor<float>& betaFp32,
     uint64_t supersetRowIdx)
@@ -801,8 +848,8 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
     }
 }
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
-__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::LoadChunkParamToFp32(
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma, bool BatchRowStats>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma, BatchRowStats>::LoadChunkParamToFp32(
     const LocalTensor<float>& dstFp32,
     __gm__ U* paramPtr,
     bool hasParam,
@@ -969,8 +1016,8 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
     }
 }
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
-__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::FlushMeanRstdBatch(uint64_t startRow, uint32_t count)
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma, bool BatchRowStats>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma, BatchRowStats>::FlushMeanRstdBatch(uint64_t startRow, uint32_t count)
 {
     if (count == 0U || (!hasMean_ && !hasRstd_)) {
         return;
@@ -1036,8 +1083,8 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
     }
 }
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
-__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::ProcessSingleRowFull()
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma, bool BatchRowStats>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma, BatchRowStats>::ProcessSingleRowFull()
 {
     uint64_t startRow = 0ULL;
     uint64_t rowCount = 0ULL;
@@ -1192,8 +1239,8 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
     }
 }
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
-__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::ProcessMultiRowBatch()
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma, bool BatchRowStats>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma, BatchRowStats>::ProcessMultiRowBatch()
 {
     uint64_t startRow = 0ULL;
     uint64_t rowCount = 0ULL;
@@ -1235,6 +1282,10 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
         LocalTensor<T> yOut = yOutQue_.AllocTensor<T>();
 
         if constexpr (std::is_same_v<T, float>) {
+            const bool batchStats = BatchRowStats && curRows >= 4U;
+            if (batchStats) {
+                PrepareBatchedFp32Stats(xIn, sqFp32, meanFp32, rstdFp32, curRows, H32);
+            }
             const float hFloat = static_cast<float>(static_cast<int32_t>(H32));
             for (uint32_t r = 0U; r < curRows; ++r) {
                 const uint32_t rowOff = r * HAlign32;
@@ -1243,19 +1294,29 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
                 LocalTensor<float> yRow = yOut[rowOff];
 
                 // 严格传入精确 H32，完全隔离 [H, HAlign) 填充区，两步补偿均值消除大均值抵消
-                const float mean0 = ReduceMeanSafe(xRow, sqRow, H32, hFloat);
-                Adds(xRow, xRow, -mean0, static_cast<int32_t>(H32));
-                PipeBarrier<PIPE_V>();
-                float meanVal = mean0;
-                if (IsFiniteF32(mean0)) {
-                    const float deltaMean = ReduceMeanSafe(xRow, sqRow, H32, hFloat);
-                    if (IsFiniteF32(deltaMean)) {
-                        meanVal = mean0 + deltaMean;
-                        Adds(xRow, xRow, -deltaMean, static_cast<int32_t>(H32));
-                        PipeBarrier<PIPE_V>();
+                float meanVal;
+                float varVal;
+                if (batchStats) {
+                    meanVal = meanFp32.GetValue(r);
+                    const float sqSum = rstdFp32.GetValue(r);
+                    varVal = IsInfF32(sqSum) && IsFiniteF32(meanVal)
+                        ? ComputeCenteredVarSafe(xRow, sqRow, H32, hFloat, meanVal)
+                        : (sqSum < 0.0f ? 0.0f : sqSum / hFloat);
+                } else {
+                    const float mean0 = ReduceMeanSafe(xRow, sqRow, H32, hFloat);
+                    Adds(xRow, xRow, -mean0, static_cast<int32_t>(H32));
+                    PipeBarrier<PIPE_V>();
+                    meanVal = mean0;
+                    if (IsFiniteF32(mean0)) {
+                        const float deltaMean = ReduceMeanSafe(xRow, sqRow, H32, hFloat);
+                        if (IsFiniteF32(deltaMean)) {
+                            meanVal = mean0 + deltaMean;
+                            Adds(xRow, xRow, -deltaMean, static_cast<int32_t>(H32));
+                            PipeBarrier<PIPE_V>();
+                        }
                     }
+                    varVal = ComputeCenteredVarSafe(xRow, sqRow, H32, hFloat, meanVal);
                 }
-                const float varVal = ComputeCenteredVarSafe(xRow, sqRow, H32, hFloat, meanVal);
                 const float rstdVal = ComputeRstd(varVal + eps);
 
                 Muls(xRow, xRow, rstdVal, static_cast<int32_t>(H32));
@@ -1347,8 +1408,8 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
     }
 }
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
-__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::ProcessLargeInnerChunk()
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma, bool BatchRowStats>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma, BatchRowStats>::ProcessLargeInnerChunk()
 {
     uint64_t startRow = 0ULL;
     uint64_t rowCount = 0ULL;
@@ -1573,8 +1634,8 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
     }
 }
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
-__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::ProcessCrossCoreReduce()
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma, bool BatchRowStats>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma, BatchRowStats>::ProcessCrossCoreReduce()
 {
     const uint64_t groupCores = static_cast<uint64_t>(tiling_->groupCores);
     const uint64_t rowIdx = static_cast<uint64_t>(blockIdx_) / groupCores;
@@ -1837,8 +1898,8 @@ __aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAli
     }
 }
 
-template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma>
-__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma>::Process()
+template <typename T, typename U, bool EnableAlignedBroadcastPrefix, bool EnableAlignedBroadcastDma, bool BatchRowStats>
+__aicore__ inline void LayerNormV3<T, U, EnableAlignedBroadcastPrefix, EnableAlignedBroadcastDma, BatchRowStats>::Process()
 {
     if (tiling_ == nullptr || tiling_->outerSize == 0ULL) {
         return;

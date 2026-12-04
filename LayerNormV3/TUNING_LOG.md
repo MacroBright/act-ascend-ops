@@ -17,6 +17,7 @@
 | R4 标量广播修复 | 2026-12-04 @FUN-ACTION | `ba17aea` / Kernel SHA256 `65c874c1c25da3f25108621396e99c75e94f16c68c7052677cd7b71f848d822e` | 恢复原版 16 KiB 分核下限，长行标量广播改为按块读取和向量填充 | 910B3 配对中位数 3319.74 → 14.76、22339.92 → 49.66、22856.44 → 49.36 µs | 冻结样例和 85 组回归通过，14 项 memcheck 和 4 项 racecheck 无错误，5 个 ELF 无异常可变符号 | [Pass 31.88](https://cannjudge.cn/public/ictcompetition/layernormv3/submission/6b128fea85ad43bbe0e9b22d) | KEEP |
 
 | R5 广播搬运 | 2026-12-04 @FUN-ACTION | `eddff85` / Kernel SHA256 `8e2758edf624d615d1e05b07105a743159aaf45555a0ae51b2a5db388fa13145` | 通用参数广播按段搬运，对齐的 FP32 广播周期采用独立 DMA 入口 | 9 组各三次配对几何平均加速 4.85×，通用广播 6391.07 → 115.16 µs | 冻结样例、150 组回归、28 项 memcheck、10 项竞态检查通过 | [Pass 32.57](https://cannjudge.cn/public/ictcompetition/layernormv3/submission/6b12a4bb85ad43bbe0314f9f) | KEEP |
+| R6 批量行统计 | 2026-12-04 @FUN-ACTION | Tiling SHA256 `132584659a98b9fe9462164d6e15c929f0e66a53403d5324c5c6d638360eeedf` | FP32 对齐短行用向量批统计。以实际批行数决定入口，小批保留 R5 路由 | 910B3 四组各 10 对，几何平均 1.2357×，固定样例 10.25 → 10.21 µs | 195 组通过，20 项 memcheck 无错误且两版复现一致告警，6 项插桩 racecheck 零错误 | [Pass 32.67](https://cannjudge.cn/public/ictcompetition/layernormv3/submission/6b12cc0c85ad43bbe0c2a988) | KEEP |
 
 ---
 

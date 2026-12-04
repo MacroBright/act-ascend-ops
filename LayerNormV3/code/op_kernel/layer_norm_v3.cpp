@@ -23,6 +23,10 @@ __global__ __aicore__ void layer_norm_v3(
         NsLayerNormV3::LayerNormV3<float, float, schMode == LAYERNORMV3_TPL_REPEAT_F32> op;
         op.Init(x, gamma, beta, y, mean, rstd, userWorkspace, &tilingData);
         op.Process();
+    } else if constexpr (schMode == LAYERNORMV3_TPL_BATCH_STATS_F32) {
+        NsLayerNormV3::LayerNormV3<float, float, false, false, true> op;
+        op.Init(x, gamma, beta, y, mean, rstd, userWorkspace, &tilingData);
+        op.Process();
     } else if constexpr (schMode == LAYERNORMV3_TPL_ALIGNED_REPEAT_DMA_F32) {
         NsLayerNormV3::LayerNormV3<float, float, true, true> op;
         op.Init(x, gamma, beta, y, mean, rstd, userWorkspace, &tilingData);

@@ -700,6 +700,14 @@ static ge::graphStatus LayerNormV3TilingFunc(gert::TilingContext* context)
             tilingKey = GET_TPL_TILING_KEY(LAYERNORMV3_TPL_REPEAT_BF16);
         }
     }
+    // The row partition can round capacity up to align the statistics outputs.
+    const uint64_t maxActualBatchRows = std::min<uint64_t>(outerSize, tiling->rowsPerBatch);
+    // WholeReduceSum takes up to 64 FP32 elements per repeat.
+    if (xDtype == ge::DT_FLOAT && paramDtype == ge::DT_FLOAT &&
+        tiling->routeMode == ROUTE_MULTI_ROW_BATCH && maxActualBatchRows >= 8ULL &&
+        innerSize == innerAlign && innerSize <= 64ULL) {
+        tilingKey = GET_TPL_TILING_KEY(LAYERNORMV3_TPL_BATCH_STATS_F32);
+    }
     context->SetBlockDim(tiling->usedCores);
     context->SetTilingKey(tilingKey);
     return ge::GRAPH_SUCCESS;
