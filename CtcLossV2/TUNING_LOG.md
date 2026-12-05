@@ -108,6 +108,7 @@ Add(dstA, dstA, la2, ...);        PipeBarrier<PIPE_V>();
 | G 消融 | 两次 shift `Gather` 换 `Duplicate` | 17.02us | 无收益（Gather 不是主因） |
 | T 消融 | 跳过 3×uPad 标量建表 | 16.64us | 无收益（标量建表不是主因） |
 | S 消融 | 跳过每步 `sInc/eInc.GetValue` | 17.48us | 无收益（UB 标量读不是主因） |
+| 1BR 消融 | 只保留 FP32/INT32 一个模板分支（缩代码体） | 17.60us | 无收益（**ICache/代码体积假设也未证实**） |
 
 **结论**：`Process ≈ 11us`（16.18−5.22）但**四个方向的局部消融都打不动**，且单次采集噪声约 ±1us（6%）。
 结合 digest 的 `wait_ib_max = 5.31us`（指令缓冲/ICache 等待），最可能的解释是**大 kernel 的 ICache 抖动**占主导：
