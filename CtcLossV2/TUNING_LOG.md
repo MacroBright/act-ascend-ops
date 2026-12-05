@@ -94,3 +94,28 @@ Add(dstA, dstA, la2, ...);        PipeBarrier<PIPE_V>();
 - 验收：`record` 复测 case0（基线 16.18us），≥3% 才进 suite；精度必须逐用例 PASS + memcheck 0。
 
 预期：DP 每步少排空 ~15 次流水线，T=10 时约 1~2us（6~12%）。
+
+---
+
+## 六、 消融与 C0 结果（2026-12-05 上午，真机）
+
+| 实验 | 改动 | case0 Task Duration | 结论 |
+| :--- | :--- | ---: | :--- |
+| 基线 | — | **16.18us** | cv 0.0%（单次采集） |
+| C0 | 删 DP 内层 33 处同-pipe `PipeBarrier<PIPE_V>` | **17.32 / 17.64**（两次） | **+7~9%，REVERTED**（去掉屏障反而更慢，说明这些屏障不是冗余排空） |
+| A 消融 | 入口 `GET_TILING_DATA` 后直接 return | **4.30us** | **launch + tiling 地板 = 4.3us** |
+| B 消融 | `Init()` 后 return | **5.22us** | **Init ≈ 0.92us**（19 个 TBuf，与 PRelu 的 0.1us/个吻合） |
+| G 消融 | 两次 shift `Gather` 换 `Duplicate` | 17.02us | 无收益（Gather 不是主因） |
+| T 消融 | 跳过 3×uPad 标量建表 | 16.64us | 无收益（标量建表不是主因） |
+| S 消融 | 跳过每步 `sInc/eInc.GetValue` | 17.48us | 无收益（UB 标量读不是主因） |
+
+**结论**：`Process ≈ 11us`（16.18−5.22）但**四个方向的局部消融都打不动**，且单次采集噪声约 ±1us（6%）。
+结合 digest 的 `wait_ib_max = 5.31us`（指令缓冲/ICache 等待），最可能的解释是**大 kernel 的 ICache 抖动**占主导：
+
+- 6 个 dtype×idx 模板实例化在同一个 `.o` 里，热点代码路径跨多个分支；
+- 与 PRelu 的 launch 地板不同，这里的 4.3us 地板之上还有 ~5us 级别的取指等待。
+
+**下一步要动就动结构**（不是微调）：
+1. 按 route 拆 tilingKey / 抽小 kernel，降低单 kernel 代码体积（对标 ConcatD 的双 tilingKey 做法）；
+2. 或针对 SMALL_S 单 batch 场景写一条"专用单趟"kernel（无循环、无路由分支）；
+3. 在此之前不要再做局部 barrier/标量/Gather 的微调——本表已证伪。
